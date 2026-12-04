@@ -96,7 +96,7 @@ class MatchPage(QWidget):
         self.hint = label("", "muted", wrap=True)
         self.layout_.addWidget(self.hint)
         self.clipboard_box = QCheckBox("Watch the clipboard for Win+Shift+S snips")
-        self.clipboard_box.setChecked(True)
+        self.clipboard_box.setChecked(False)
         self.clipboard_box.setToolTip("Any image you copy is read as a Score Info screenshot while this is on")
         self.clipboard_box.toggled.connect(self.clipboard_toggled)
         self.layout_.addWidget(self.clipboard_box)

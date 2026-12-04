@@ -266,6 +266,7 @@ class RatingAnalysis:
     base_by_name: dict  # character -> rating-neutral average over the analysed matches
     frame: object = None  # prepared rows of every lineup, for comparisons
     match_size: int = 0
+    base_by_build: dict = field(default_factory=dict)  # build id -> same, when split by version
 
     @property
     def marginal_per_1k(self) -> float | None:
@@ -315,19 +316,23 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
     by_match = match_ratings(df, ratings)
     r_row = df["match_id"].map(by_match)
     known = r_row.notna()
-    base_by_name = {}
+    base_by_name, base_by_build = {}, {}
     if known.any():
         sub = df[known].assign(base=[base_score(s, r, k) for s, r in zip(df.loc[known, "score"], r_row[known])])
         base_by_name = sub.groupby("character")["base"].mean().to_dict()
+        if "build" in df:  # split by version: also by build id, for the slots below
+            base_by_build = sub.groupby("build")["base"].mean().to_dict()
 
     slots = []
     for d, b in roster.members(reference):
         g = df[df["character"] == b.character]
+        if "build" in df:  # only this version's matches
+            g = g[g["build"] == b.id]
         avg = float(g["score"].mean()) if len(g) else None
         eff = effective_rating(b, s_bonus)
         slots.append(SlotValue(
             distance=d, build=b, matches=len(g), average=avg,
-            base=base_by_name.get(b.character),
+            base=base_by_build.get(b.id) if "build" in df else base_by_name.get(b.character),
             eff=eff,
             value=value(avg, eff, ref.mean_eff, marginal) if avg is not None else None,
         ))
@@ -336,7 +341,7 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
         reference=ref, lineup_ratings=ratings, match_total=T,
         bonus=bonus(R, k) if R else None, marginal=marginal,
         slots=slots, by_name={s.name: s for s in slots}, base_by_name=base_by_name,
-        frame=all_df, match_size=match_size,
+        frame=all_df, match_size=match_size, base_by_build=base_by_build,
     )
 
 

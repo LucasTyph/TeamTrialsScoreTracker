@@ -222,7 +222,7 @@ class TrackerApp(QObject):
         self._old_pools = []  # pools abandoned by cancel_captures(), still finishing a job
         self.last_saved = None
         self.last_capture = None  # {"img", "result", "at", "flagged"} for the most recent screenshot
-        self.watch_clipboard = True
+        self.watch_clipboard = False  # off until ticked on the Current match page
         self._last_clip_hash = None
         self._storage_lock = threading.Lock()
         self._hotkey_registered = False

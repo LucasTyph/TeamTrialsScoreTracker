@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..analysis import RECENT, Analysis, CharacterStats, Form, TeamStats, rolling_mean
+from ..config import DISTANCES
 from ..profiles import Profile, profiles, strongest, weakest
 from ..ratings import compare_lineups, effective_rating
 from . import theme
@@ -430,10 +431,18 @@ class AnalysisPage(QWidget):
 
         # Characters
         self.chars_card, chars_lay = card()
-        chars_lay.addWidget(label("Characters", "h2"))
-        chars_lay.addWidget(label(
-            "Every match each character appears in. Click a column to sort, or a character "
-            "for their history.", "muted", wrap=True))
+        chars_head = QHBoxLayout()
+        chars_head.addWidget(label("Characters", "h2"))
+        chars_head.addStretch(1)
+        chars_head.addWidget(label("Team", "muted"))
+        self.team_box = QComboBox()
+        self.team_box.setMinimumWidth(140)
+        self.team_box.activated.connect(self._set_team_filter)
+        chars_head.addWidget(self.team_box)
+        chars_lay.addLayout(chars_head)
+        self._team_filter = ""  # distance, "" = every character
+        self.chars_note = label("", "muted", wrap=True)
+        chars_lay.addWidget(self.chars_note)
         self.char_table = QTableWidget(0, len(CHAR_COLUMNS))
         for i, (name, tip) in enumerate(CHAR_COLUMNS):
             item = QTableWidgetItem(name)
@@ -881,22 +890,57 @@ class AnalysisPage(QWidget):
 
     # --- characters ------------------------------------------------------------
 
+    def _set_team_filter(self, index):
+        self._team_filter = self.team_box.itemData(index) or ""
+        if self._analysis is not None:
+            self._fill_characters(self._analysis)
+
+    def _fill_team_box(self, a: Analysis):
+        teams = [d for d in DISTANCES if any(c.team == d for c in a.characters)]
+        if self._team_filter not in teams:
+            self._team_filter = ""
+        self.team_box.blockSignals(True)
+        self.team_box.clear()
+        self.team_box.addItem("All characters", "")
+        for d in teams:
+            self.team_box.addItem(d, d)
+        self.team_box.setCurrentIndex(max(self.team_box.findData(self._team_filter), 0))
+        self.team_box.blockSignals(False)
+
     def _fill_characters(self, a: Analysis):
+        self._fill_team_box(a)
+        split = any(c.build_id for c in a.characters)
+        self.chars_note.setText(
+            "Every match each character appears in. Click a column to sort, or a character for their history."
+            + (" Characters you retrained have a row per version." if split else ""))
+        shown = [c for c in a.characters if not self._team_filter or c.team == self._team_filter]
         table = self.char_table
         table.setSortingEnabled(False)
         table.blockSignals(True)
         table.clearContents()
-        table.setRowCount(len(a.characters))
+        table.setRowCount(len(shown))
         ra = a.ratings
         roster = self._roster
         s_bonus = self._settings.s_aptitude_bonus if self._settings else 0.02
-        for r, c in enumerate(a.characters):
+        current = {sl.name: sl for sl in ra.slots} if ra else {}
+        for r, c in enumerate(shown):
             s = c.scores
-            slot = ra.by_name.get(c.name) if ra else None
-            build = slot.build if slot else (roster.latest_build(c.name) if roster else None)
+            character = c.character or c.name
+            slot = current.get(character)
+            if slot is not None and c.build_id and c.build_id != slot.build.id:
+                slot = None  # an older (or other) version of a racer in the lineup
+            if c.build_id and roster is not None:
+                build = roster.builds.get(c.build_id)
+            else:
+                build = slot.build if slot else (roster.latest_build(character) if roster else None)
             rating = build.rating if build else None
             eff = slot.eff if slot else effective_rating(build, s_bonus)
-            base = ra.base_by_name.get(c.name) if ra else None
+            if ra is None:
+                base = None
+            elif c.build_id:
+                base = ra.base_by_build.get(c.build_id)
+            else:
+                base = ra.base_by_name.get(character)
             val = slot.value if slot and ra.marginal is not None else None
             name = SortItem(c.name, c.name.lower(), Qt.AlignLeft | Qt.AlignVCenter)
             team = SortItem(c.team or "—", c.team or "~", Qt.AlignLeft | Qt.AlignVCenter)
@@ -922,7 +966,8 @@ class AnalysisPage(QWidget):
             if build is not None and build.below_a:
                 cells[6].setToolTip("Grades below A are stored but treated as A (not modelled)")
             if slot is None and build is not None:
-                cells[5].setToolTip(f"Not in this lineup: latest version ({build.label})")
+                cells[5].setToolTip(f"Not in this lineup: version {build.label}" if c.build_id
+                                    else f"Not in this lineup: latest version ({build.label})")
             for col, item in enumerate(cells):
                 item.setData(Qt.UserRole, c.name)
                 table.setItem(r, col, item)
@@ -930,7 +975,7 @@ class AnalysisPage(QWidget):
         self._char_table_height = table.horizontalHeader().sizeHint().height() + 30 * table.rowCount() + 4
         table.blockSignals(False)
         self._fit_columns()
-        names = {c.name for c in a.characters}
+        names = {c.name for c in shown}
         if self._selected in names:
             self._select_row(self._selected)
             self._show_detail(self._selected)

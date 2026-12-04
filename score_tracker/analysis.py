@@ -204,6 +204,9 @@ class CharacterStats:
     history: list = field(default_factory=list)  # (match_id, played_at, score, distance)
     best_match: tuple | None = None  # (played_at, score)
     worst_match: tuple | None = None
+    character: str = ""  # the character's name (``name`` adds the version when split by version)
+    build_id: str = ""  # the version's build id when split by version, else ""
+    version: str = ""  # its label, e.g. "v2"
 
 
 @dataclass
@@ -264,6 +267,8 @@ def analyze(scores: pd.DataFrame, settings: Settings, roster: Roster | None = No
         df = df[df["lineup"] == lineup.id].reset_index(drop=True)
         if df.empty:
             return None
+    elif roster is not None:
+        df = _split_versions(df, roster)
 
     size = match_size(df, settings)
     per_match = (df.groupby("match_id", sort=False)
@@ -316,6 +321,35 @@ def analyze(scores: pd.DataFrame, settings: Settings, roster: Roster | None = No
                     ratings=ratings, lineup=lineup)
 
 
+def _split_versions(df: pd.DataFrame, roster: Roster) -> pd.DataFrame:
+    """Add ``build`` (the version each row's lineup ran) and ``key`` (the name to show).
+
+    Characters that ran in more than one version get one key per version, like
+    "Special Week (v2)"; the others keep their plain name.
+    """
+    df = df.copy()
+    cache = {}
+
+    def build(lineup_id, name):
+        if (lineup_id, name) not in cache:
+            b = roster.build_for(roster.lineup(lineup_id), name)
+            cache[(lineup_id, name)] = b.id if b else ""
+        return cache[(lineup_id, name)]
+
+    df["build"] = [build(l, n) for l, n in zip(df["lineup"], df["character"])]
+    versions = df.groupby("character")["build"].nunique()
+    split = set(versions[versions > 1].index)
+
+    def key(name, build_id):
+        if name not in split:
+            return name
+        b = roster.builds.get(build_id)
+        return f"{name} ({b.label if b else 'other'})"
+
+    df["key"] = [key(n, b) for n, b in zip(df["character"], df["build"])]
+    return df
+
+
 def _team_stats(df, team_match, match_total, complete_ids, settings) -> list:
     teams = []
     played_at = df.drop_duplicates("match_id").set_index("match_id")["played_at"]
@@ -357,13 +391,16 @@ def _team_stats(df, team_match, match_total, complete_ids, settings) -> list:
 
 def _character_stats(df, settings, per_member_avg) -> list:
     out = []
-    for name, g in df.groupby("character"):
+    by = "key" if "key" in df else "character"
+    for name, g in df.groupby(by):
+        character = g["character"].iloc[0]
+        build_id = g["build"].iloc[0] if by == "key" and name != character else ""
         values = g["score"].tolist()
         in_team = g[g["in_complete_team"]]
         in_match = g[g["in_complete_match"]]
         parts = [TeamPart(d, len(p), float(p["score"].mean())) for d, p in g.groupby("distance")]
         parts.sort(key=lambda p: p.matches, reverse=True)
-        team = settings.teams.get(name) or g["distance"].iloc[-1]
+        team = (settings.teams.get(character) if not build_id else "") or g["distance"].iloc[-1]
         gaps = [s - per_member_avg[d] for s, d in zip(g["score"], g["distance"]) if d in per_member_avg]
         best_i, worst_i = g["score"].idxmax(), g["score"].idxmin()
 
@@ -386,6 +423,9 @@ def _character_stats(df, settings, per_member_avg) -> list:
                      for m, t, s, d in zip(g["match_id"], g["played_at"], g["score"], g["distance"])],
             best_match=(g.at[best_i, "played_at"].to_pydatetime(), int(g.at[best_i, "score"])),
             worst_match=(g.at[worst_i, "played_at"].to_pydatetime(), int(g.at[worst_i, "score"])),
+            character=character,
+            build_id=build_id,
+            version=name[len(character) + 2:-1] if build_id else "",
         ))
     out.sort(key=lambda c: c.scores.mean, reverse=True)
     return out

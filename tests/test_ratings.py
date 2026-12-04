@@ -208,3 +208,45 @@ def test_wrong_lineup_names(settings):
     other.slots["Dirt"][0] = roster.new_build("Oguri Cap").id
     result = ImageResult(rows=[RowResult(read_text="Oguri Cop", status=UNNAMED, score=1)])
     assert wrong_lineup_names(roster, apply_lineup(settings, roster), result) == {"Oguri Cap": "Other"}
+
+
+def test_all_lineups_split_characters_by_version():
+    import pandas as pd
+
+    from score_tracker.analysis import analyze
+    from score_tracker.config import Settings
+    from score_tracker.lineups import Roster
+    from score_tracker.profiles import profiles
+
+    roster = Roster()
+    names = [f"C{i}" for i in range(15)]
+    from score_tracker.config import DISTANCES
+    builds = [roster.new_build(n, rating=10000) for n in names]
+    first = roster.new_lineup("First")
+    for i, b in enumerate(builds):
+        first.slots[DISTANCES[i // 3]].append(b.id)
+    second = roster.new_lineup("Second", first)
+    v2 = roster.new_version(builds[0])
+    second.slots[DISTANCES[0]][0] = v2.id
+    roster.active = second.id
+    rows = []
+    for mid, (lineup, boost) in enumerate([(first, 0), (first, 0), (second, 5000), (second, 5000)], start=1):
+        for i, n in enumerate(names):
+            score = 50000 + (boost if i == 0 else 0)
+            rows.append(dict(match_id=mid, timestamp=f"2026-01-0{mid} 10:00", character=n, score=score,
+                             distance=DISTANCES[i // 3], lineup=lineup.id))
+    df = pd.DataFrame(rows)
+    settings = Settings(roster=names, teams={n: DISTANCES[i // 3] for i, n in enumerate(names)})
+
+    a = analyze(df, settings, roster)
+    by_name = {c.name: c for c in a.characters}
+    assert "C0 (v1)" in by_name and "C0 (v2)" in by_name and "C0" not in by_name
+    assert by_name["C0 (v2)"].scores.mean == 55000 and by_name["C0 (v1)"].scores.mean == 50000
+    assert by_name["C0 (v2)"].team == "Sprint" and by_name["C1"].build_id == ""
+    # The active lineup's slot uses only the current version's matches
+    assert a.ratings.by_name["C0"].average == 55000
+    assert "C0 (v2)" in {p.name for p in profiles(a)} and "C0 (v1)" not in {p.name for p in profiles(a)}
+
+    # A single lineup isn't split
+    one = analyze(df, settings, roster, lineup=second)
+    assert {c.name for c in one.characters} == set(names)
