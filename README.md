@@ -45,7 +45,7 @@ This builds `dist/TeamTrialsScoreTracker/TeamTrialsScoreTracker.exe` (no console
 3. **Fix what OCR missed.** If a row couldn't be read, the **Current match** page shows its picture with the most likely missing name preselected. Click **Assign**, or type a missing score straight into its slot.
    While screenshots are being read, **Cancel reading** stops them (characters already found are kept; **Discard** clears those too).
 4. **Flag bad reads.** If a screenshot missed or misread someone, click **⚑ Flag last capture** on the **Current match** page (with an optional note). The screenshot and everything read from it are kept in the data folder's `flagged/` folder as examples for improving the OCR later; nothing else uses them yet.
-5. **Analysis.** Open the **Analysis** page any time. Click a character in the table to see their history, or pick a team above the table to show only its racers. With **All lineups** selected, a racer you retrained gets a row per version (e.g. "Special Week (v2)").
+5. **Analysis.** Open the **Analysis** page any time. Click a character in the table to see their history, or pick a team above the table to show only its racers. With **All lineups** selected, a racer you retrained or moved to another team gets a row for each version and team (e.g. "Special Week (v2)", "Maruzensky (Dirt)"). The team comes from the lineup, so a misread badge never splits anyone.
 
 The hotkey works from anywhere and captures the game window even when it's behind other windows. It never captures the rest of your screen.
 

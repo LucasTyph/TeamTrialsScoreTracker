@@ -909,10 +909,11 @@ class AnalysisPage(QWidget):
 
     def _fill_characters(self, a: Analysis):
         self._fill_team_box(a)
-        split = any(c.build_id for c in a.characters)
+        split = any(c.name != (c.character or c.name) for c in a.characters)
         self.chars_note.setText(
             "Every match each character appears in. Click a column to sort, or a character for their history."
-            + (" Characters you retrained have a row per version." if split else ""))
+            + (" A racer you retrained or moved to another team has a row for each version and team."
+               if split else ""))
         shown = [c for c in a.characters if not self._team_filter or c.team == self._team_filter]
         table = self.char_table
         table.setSortingEnabled(False)
@@ -927,8 +928,8 @@ class AnalysisPage(QWidget):
             s = c.scores
             character = c.character or c.name
             slot = current.get(character)
-            if slot is not None and c.build_id and c.build_id != slot.build.id:
-                slot = None  # an older (or other) version of a racer in the lineup
+            if slot is not None and not c.is_slot(slot):
+                slot = None  # another version or team of a racer in the lineup
             if c.build_id and roster is not None:
                 build = roster.builds.get(c.build_id)
             else:
@@ -937,8 +938,8 @@ class AnalysisPage(QWidget):
             eff = slot.eff if slot else effective_rating(build, s_bonus)
             if ra is None:
                 base = None
-            elif c.build_id:
-                base = ra.base_by_build.get(c.build_id)
+            elif c.name != character:
+                base = ra.base_by_key.get(c.name)
             else:
                 base = ra.base_by_name.get(character)
             val = slot.value if slot and ra.marginal is not None else None
@@ -966,8 +967,13 @@ class AnalysisPage(QWidget):
             if build is not None and build.below_a:
                 cells[6].setToolTip("Grades below A are stored but treated as A (not modelled)")
             if slot is None and build is not None:
-                cells[5].setToolTip(f"Not in this lineup: version {build.label}" if c.build_id
-                                    else f"Not in this lineup: latest version ({build.label})")
+                if c.build_id:
+                    tip = f"Not in this lineup: version {build.label}"
+                elif c.team_split:
+                    tip = f"Not in this lineup's {c.team or 'teams'}: version {build.label}"
+                else:
+                    tip = f"Not in this lineup: latest version ({build.label})"
+                cells[5].setToolTip(tip)
             for col, item in enumerate(cells):
                 item.setData(Qt.UserRole, c.name)
                 table.setItem(r, col, item)

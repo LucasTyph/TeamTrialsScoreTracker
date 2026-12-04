@@ -250,3 +250,43 @@ def test_all_lineups_split_characters_by_version():
     # A single lineup isn't split
     one = analyze(df, settings, roster, lineup=second)
     assert {c.name for c in one.characters} == set(names)
+
+
+def test_all_lineups_split_characters_by_team():
+    import pandas as pd
+
+    from score_tracker.analysis import analyze
+    from score_tracker.config import DISTANCES, Settings
+    from score_tracker.lineups import Roster
+    from score_tracker.profiles import profiles
+
+    roster = Roster()
+    names = [f"C{i}" for i in range(15)]
+    builds = [roster.new_build(n, rating=10000) for n in names]
+    first = roster.new_lineup("First")
+    for i, b in enumerate(builds):
+        first.slots[DISTANCES[i // 3]].append(b.id)
+    second = roster.new_lineup("Second", first)
+    # Same build of C3 moves from Mile to Dirt, swapping with C12
+    second.slots["Mile"][0], second.slots["Dirt"][0] = builds[12].id, builds[3].id
+    roster.active = second.id
+    rows = []
+    for mid, lineup in enumerate([first, first, second, second], start=1):
+        teams = roster.teams(lineup)
+        for n in names:
+            # A misread badge (stored distance) must not split anyone
+            stored = "Long" if (mid, n) == (1, "C0") else teams[n]
+            score = 60000 if (n == "C3" and lineup is second) else 50000
+            rows.append(dict(match_id=mid, timestamp=f"2026-01-0{mid} 10:00", character=n, score=score,
+                             distance=stored, lineup=lineup.id))
+    df = pd.DataFrame(rows)
+    settings = Settings(roster=names, teams=roster.teams(second))
+
+    a = analyze(df, settings, roster)
+    by_name = {c.name: c for c in a.characters}
+    assert {"C3 (Mile)", "C3 (Dirt)", "C12 (Dirt)", "C12 (Mile)", "C0"} <= set(by_name)
+    assert by_name["C3 (Dirt)"].team == "Dirt" and by_name["C3 (Dirt)"].scores.mean == 60000
+    assert by_name["C3 (Mile)"].team == "Mile" and by_name["C3 (Mile)"].scores.mean == 50000
+    assert a.ratings.by_name["C3"].average == 60000 and a.ratings.by_name["C3"].matches == 2
+    names_shown = {p.name for p in profiles(a)}
+    assert "C3 (Dirt)" in names_shown and "C3 (Mile)" not in names_shown

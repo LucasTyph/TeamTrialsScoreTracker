@@ -103,14 +103,12 @@ def _signed_k(v) -> str:
 def profiles(a: Analysis, names=None) -> list[Profile]:
     """Profiles of ``names`` (default: the lineup's characters, else everyone with a team)."""
     ra = a.ratings
-    current = {s.name: s.build.id for s in ra.slots} if ra and ra.slots else {}
+    current = {s.name: s for s in ra.slots} if ra and ra.slots else {}
 
     def slot_of(c):
-        """The reference lineup's slot for this row (not for another version of the character)."""
-        character = c.character or c.name
-        if character not in current or (c.build_id and c.build_id != current[character]):
-            return None
-        return ra.by_name.get(character)
+        """The reference lineup's slot for this row (not another version or team of the character)."""
+        slot = current.get(c.character or c.name)
+        return slot if slot is not None and c.is_slot(slot) else None
 
     if names is None:
         names = ([c.name for c in a.characters if slot_of(c) is not None] if current
