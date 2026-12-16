@@ -37,6 +37,8 @@ _RETIRED = {
     "adjusted_score_k", "crop_above_bar",
     # Weekly goals (removed in 0.4)
     "matches_per_week", "week_reset_weekday", "week_reset_hour_utc", "target_score",
+    # Rating bonus fitted from the lineups (removed: totals grow with more than rating)
+    "use_fitted_bonus",
 }
 
 
@@ -84,10 +86,10 @@ class Settings:
     pending_timeout_minutes: float = 10.0
     # Rating model: percentage points of score bonus per 1k of team rating,
     # and the rating boost for each S aptitude instead of A
+    # (one match checked in December 2026: 18,784 opponent bonus on 10,000 base
+    # points at a 359,809 team rating = 0.52 per 1k)
     rating_bonus_per_1k: float = 0.5
     s_aptitude_bonus: float = 0.02
-    # Use the per-1k bonus fitted from your lineups instead of rating_bonus_per_1k
-    use_fitted_bonus: bool = False
     # Ace bonus: 10% of the base points, added to the other bonuses rather than
     # multiplied. The sample is one score category of an ace as the game shows
     # it (base points, final points) and the team rating at that time.

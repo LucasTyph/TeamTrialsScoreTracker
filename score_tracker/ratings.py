@@ -3,7 +3,7 @@
 Every score = base points × (1 + bonus), and the bonus grows with the
 opponent's rating. Matchmaking pairs similar ratings, so on average:
 
-    bonus(R) = k × R        R = your team rating, k ≈ 0.5% per 1k (prior)
+    bonus(R) = k × R        R = your team rating, k ≈ 0.5% per 1k
 
 Raising one character's rating therefore raises all 15 scores a little:
 
@@ -144,54 +144,6 @@ def lineup_rating(roster: Roster, lineup: Lineup, s_bonus: float) -> LineupRatin
     return LineupRating(lineup, computed, len(rated), len(members), mean, team_eff)
 
 
-# --- fitting k from data ------------------------------------------------------------
-
-@dataclass
-class Fit:
-    per_1k: float  # fitted percentage points per 1k
-    se: float  # its standard error
-    matches: int
-    lineups: int
-
-
-MIN_FIT_MATCHES = 3  # complete matches per lineup
-
-
-def fit_bonus(points) -> Fit | None:
-    """Fit k from (lineup id, rating R, match total) of complete matches.
-
-    log(T) = log(base) + log(1 + kR); regressing log T on R gives a slope
-    β ≈ k / (1 + kR̄), so k = β / (1 − βR̄). Needs at least two lineups with
-    different ratings and ``MIN_FIT_MATCHES`` matches each.
-    """
-    points = [(l, r, t) for l, r, t in points if r and t > 0]
-    counts = {}
-    for l, r, _ in points:
-        counts.setdefault((l, r), 0)
-        counts[(l, r)] += 1
-    usable = {key for key, n in counts.items() if n >= MIN_FIT_MATCHES}
-    points = [(l, r, t) for l, r, t in points if (l, r) in usable]
-    if len({r for _, r, _ in points}) < 2:
-        return None
-    xs = [r for _, r, _ in points]
-    ys = [math.log(t) for _, _, t in points]
-    n = len(xs)
-    mx, my = sum(xs) / n, sum(ys) / n
-    sxx = sum((x - mx) ** 2 for x in xs)
-    if sxx <= 0 or n < 3:
-        return None
-    beta = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
-    resid = [y - (my + beta * (x - mx)) for x, y in zip(xs, ys)]
-    se_beta = math.sqrt(sum(e * e for e in resid) / (n - 2) / sxx)
-    denom = 1 - beta * mx
-    if denom <= 0.05:
-        return None
-    k = beta / denom
-    dk = 1 / denom ** 2  # dk/dβ
-    return Fit(per_1k=k * 1000 * 100, se=abs(dk) * se_beta * 1000 * 100, matches=n,
-               lineups=len({l for l, _, _ in points}))
-
-
 # --- comparing two samples ----------------------------------------------------------
 
 @dataclass
@@ -277,10 +229,7 @@ class LineupCompare:
 
 @dataclass
 class RatingAnalysis:
-    per_1k: float  # the k in use (prior or fitted)
-    prior: float
-    fit: Fit | None
-    using_fit: bool
+    per_1k: float  # k: percentage points of bonus per 1k of rating
     reference: LineupRating  # the lineup Value is computed for
     lineup_ratings: dict  # lineup id -> LineupRating
     match_total: float | None  # average complete match total of the analysed matches
@@ -317,7 +266,7 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
          all_df: pd.DataFrame | None = None) -> RatingAnalysis:
     """Rating stats for prepared scores ``df`` (with a resolved ``lineup`` column).
 
-    ``all_df`` (every lineup's matches) is used to fit k; defaults to ``df``.
+    ``all_df`` (every lineup's matches) is kept for comparisons; defaults to ``df``.
     """
     s_bonus = settings.s_aptitude_bonus
     ratings = {l.id: lineup_rating(roster, l, s_bonus) for l in roster.lineups}
@@ -325,11 +274,7 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
 
     totals = all_df.groupby("match_id").agg(total=("score", "sum"), n=("score", "size"),
                                             lineup=("lineup", "first"))
-    complete_all = totals[totals["n"] >= match_size]
-    fit = fit_bonus([(r.lineup, ratings[r.lineup].rating if r.lineup in ratings else None, r.total)
-                     for r in complete_all.itertuples()])
-    using_fit = bool(settings.use_fitted_bonus and fit and fit.per_1k > 0)
-    k = fit.per_1k if using_fit else settings.rating_bonus_per_1k
+    k = settings.rating_bonus_per_1k
 
     ref = ratings[reference.id]
     here = totals.loc[totals.index.isin(df["match_id"].unique())]
@@ -381,7 +326,7 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
             ace_points=avg - net if avg is not None else 0.0,
         ))
     return RatingAnalysis(
-        per_1k=k, prior=settings.rating_bonus_per_1k, fit=fit, using_fit=using_fit,
+        per_1k=k,
         reference=ref, lineup_ratings=ratings, match_total=T,
         bonus=bonus(R, k) if R else None, marginal=marginal,
         slots=slots, by_name={s.name: s for s in slots}, base_by_name=base_by_name,

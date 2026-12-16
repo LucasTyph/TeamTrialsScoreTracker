@@ -74,7 +74,7 @@ Every score is base points × (1 + bonus), and the bonus grows with your opponen
 
 Racers without a rating count as the lineup's average, so nothing changes until you enter some.
 
-**Lineups** are named versions of your 15. Each captured match is saved to the **active** lineup (switch it on the **Current match** page; the app warns if it reads a racer from another lineup). Re-trained a racer? Use **New version** on their slot. Changing who's in a lineup that already has matches offers to **save it as a new lineup**, so history stays truthful. On the Analysis page, filter by lineup, **compare two lineups** (difference per match, team and slot, with a 95% range and roughly how many matches it takes to tell), and, once two lineups with different ratings have a few matches each, see the **bonus per 1k fitted from your data** next to the 0.5% estimate, and choose which one to use.
+**Lineups** are named versions of your 15. Each captured match is saved to the **active** lineup (switch it on the **Current match** page; the app warns if it reads a racer from another lineup). Re-trained a racer? Use **New version** on their slot. Changing who's in a lineup that already has matches offers to **save it as a new lineup**, so history stays truthful. On the Analysis page, filter by lineup, **compare two lineups** (difference per match, team and slot, with a 95% range and roughly how many matches it takes to tell).
 
 Rules:
 - Match totals are the sum of the 15 racers' scores. The game's own total also adds team bonuses, so it's a little higher; since that difference is consistent, comparisons aren't affected.
@@ -105,11 +105,10 @@ Your settings live in `settings.toml` in the data folder (not tracked by git). M
 | `s_aptitude_bonus` | 0.02 | Rating boost per S aptitude instead of A |
 | `ace_bonus` | 0.10 | The ace's bonus on base points (0 turns the correction off) |
 | `ace_sample_base`, `ace_sample_score`, `ace_sample_rating` | 8000, 25962, 359811 | One score category of an ace as the game shows it (base and final points) and your team rating then. Update all three to recalibrate |
-| `use_fitted_bonus` | `false` | Use the bonus fitted from your lineups instead (toggle on the Analysis page) |
 
 Lineups, racers' ratings and aptitudes live in `roster.json` in the data folder. The `[teams]` in `settings.toml` mirror the active lineup and are only read the first time, to create the lineup "Original".
 
-Settings from older versions (`matches_per_week`, `week_reset_weekday`, `week_reset_hour_utc`, `target_score`) are ignored and dropped the next time you save from the app.
+Settings from older versions (`matches_per_week`, `week_reset_weekday`, `week_reset_hour_utc`, `target_score`, `use_fitted_bonus`) are ignored and dropped the next time you save from the app.
 
 ## How it works
 
@@ -144,7 +143,7 @@ match_id,timestamp,character,score,distance,lineup
 │   ├── profiles.py           # Why a racer is weak or strong (Replace first, Top performers)
 │   ├── flagged.py            # Screenshots flagged as misread, kept for OCR work
 │   ├── launch.py             # Entry point: splash screen, then the app
-│   ├── ratings.py            # Rating model: Value, break-even, what-if, fit, lineup comparison
+│   ├── ratings.py            # Rating model: Value, break-even, what-if, ace share, lineup comparison
 │   ├── lineups.py            # Builds and lineups (roster.json)
 │   ├── storage.py            # scores.csv
 │   ├── config.py             # Settings and settings.toml

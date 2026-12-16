@@ -10,7 +10,6 @@ import hashlib
 import logging
 import sys
 import threading
-from dataclasses import replace
 from datetime import datetime
 from difflib import get_close_matches
 
@@ -251,7 +250,6 @@ class TrackerApp(QObject):
         ap.delete_match_requested.connect(self._delete_match)
         ap.move_match_requested.connect(self._move_match)
         ap.lineup_filter_changed.connect(self._set_analysis_filter)
-        ap.use_fit_toggled.connect(self._set_use_fit)
 
         QGuiApplication.clipboard().dataChanged.connect(self._clipboard_changed)
         self._remember_clipboard()
@@ -480,13 +478,6 @@ class TrackerApp(QObject):
 
     def _set_analysis_filter(self, lineup_id):
         self.analysis_filter = lineup_id or ""
-        self.refresh_analysis()
-
-    def _set_use_fit(self, on):
-        settings = replace(self.settings, use_fitted_bonus=bool(on))
-        save_settings(settings)
-        self.settings = settings
-        self.session.update_settings(settings)
         self.refresh_analysis()
 
     # --- settings -------------------------------------------------------------

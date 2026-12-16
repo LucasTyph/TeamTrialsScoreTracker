@@ -41,7 +41,7 @@ def test_teams(tmp_path):
 
 
 def test_retired_settings_are_ignored(tmp_path):
-    (tmp_path / "settings.toml").write_text('roster = ["A"]\nadjusted_score_k = 0.5\ncrop_above_bar = 55\n')
+    (tmp_path / "settings.toml").write_text('roster = ["A"]\nadjusted_score_k = 0.5\ncrop_above_bar = 55\nuse_fitted_bonus = true\n')
     assert load_settings(tmp_path).roster == ("A",)
 
 

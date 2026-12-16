@@ -111,7 +111,8 @@ file stays readable), but `roster.json` is the source of truth once it exists.
    wrong-lineup warning, lineup filter on Analysis.
 3. **Compare view** + **fit k from data**: once two or more lineups with different ratings have
    enough matches, regress log(match total) on lineup rating and show the fitted per-1k bonus
-   next to the 0.5% prior. Let the user pick which one to use.
+   next to the 0.5% prior. Let the user pick which one to use. *(The fit was removed in
+   December 2026: racers improve along with the rating, so it can't be told apart.)*
 
 ## Ground rules (from the user)
 

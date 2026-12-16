@@ -12,7 +12,6 @@ from score_tracker.ratings import (
     break_even,
     diff,
     effective_rating,
-    fit_bonus,
     lineup_rating,
     marginal_per_point,
     value,
@@ -86,18 +85,6 @@ def test_lineup_rating_fills_unrated_with_the_average():
     assert lineup_rating(r, l, 0.02).rating == 330000
 
 
-def test_fit_recovers_k():
-    k = 0.5
-    points = []
-    for lid, R in (("l1", 300_000), ("l2", 320_000), ("l3", 340_000)):
-        for noise in (-0.01, 0, 0.01):
-            points.append((lid, R, 400_000 * (1 + bonus(R, k)) * (1 + noise)))
-    fit = fit_bonus(points)
-    assert fit.per_1k == pytest.approx(0.5, abs=0.01)
-    assert fit.lineups == 3
-    assert fit_bonus(points[:3]) is None  # one lineup only
-
-
 def test_diff_and_matches_needed():
     d = diff([100, 102, 98, 100], [103, 105, 101, 103])
     assert d.delta == 3 and d.significant
@@ -145,11 +132,9 @@ def test_settings_follow_the_active_lineup(settings):
     assert "A" not in s.roster  # the old lineup's racer isn't unassigned
 
 
-def test_bool_setting_round_trip(tmp_path):
-    s = Settings(data_dir=tmp_path, use_fitted_bonus=True, rating_bonus_per_1k=0.52)
-    save_settings(s)
-    loaded = load_settings(tmp_path)
-    assert loaded.use_fitted_bonus is True and loaded.rating_bonus_per_1k == 0.52
+def test_rating_setting_round_trip(tmp_path):
+    save_settings(Settings(data_dir=tmp_path, rating_bonus_per_1k=0.52))
+    assert load_settings(tmp_path).rating_bonus_per_1k == 0.52
 
 
 # --- analysis -----------------------------------------------------------------------

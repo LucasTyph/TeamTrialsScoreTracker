@@ -264,7 +264,6 @@ class AnalysisPage(QWidget):
     delete_match_requested = Signal(int)
     move_match_requested = Signal(int, str)  # match id, lineup id
     lineup_filter_changed = Signal(str)  # lineup id, "" = all
-    use_fit_toggled = Signal(bool)
 
     def __init__(self):
         super().__init__()
@@ -351,18 +350,10 @@ class AnalysisPage(QWidget):
         self.t_rating = StatTile("Team rating")
         self.t_bonus = StatTile("Rating bonus")
         self.t_marginal = StatTile("Value of 1k rating")
-        self.t_fit = StatTile("Bonus fitted from your lineups")
-        for i, t in enumerate((self.t_rating, self.t_bonus, self.t_marginal, self.t_fit)):
+        for i, t in enumerate((self.t_rating, self.t_bonus, self.t_marginal)):
             rt.addWidget(t, 0, i)
             rt.setColumnStretch(i, 1)
         r_lay.addWidget(self.rating_tiles)
-        fit_row = QHBoxLayout()
-        self.fit_text = label("", "faint", wrap=True)
-        fit_row.addWidget(self.fit_text, 1)
-        self.fit_btn = QPushButton("Use fitted value")
-        self.fit_btn.clicked.connect(self._toggle_fit)
-        fit_row.addWidget(self.fit_btn)
-        r_lay.addLayout(fit_row)
         lay.addWidget(self.ratings_card)
 
         # Replace first + what-if
@@ -597,33 +588,14 @@ class AnalysisPage(QWidget):
             else:
                 detail = f"Sum of effective ratings · {ref.rated}/{ref.members} rated"
             self.t_rating.set(f"{ref.rating:,.0f}", detail)
-            source = "fitted from your lineups" if ra.using_fit else "your estimate"
             self.t_bonus.set(f"+{ra.bonus:.0%}" if ra.bonus is not None else "—",
-                             f"{ra.per_1k:.2f}% per 1k of rating ({source})")
+                             f"{ra.per_1k:.2f}% per 1k of rating (estimate)")
             if ra.marginal is not None:
                 self.t_marginal.set(f"+{ra.marginal_per_1k:,.0f}",
                                     f"Match points per 1k of team rating, spread over all 15 "
                                     f"(average match {ra.match_total:,.0f})")
             else:
                 self.t_marginal.set("—", "Needs a complete match")
-        fit = ra.fit
-        if fit is None:
-            self.t_fit.set("—", "Needs two lineups with different ratings and 3+ complete matches each")
-            self.fit_text.setText(f"Using {ra.prior:.2f}% per 1k (rating_bonus_per_1k).")
-            self.fit_btn.setVisible(False)
-        else:
-            self.t_fit.set(f"{fit.per_1k:.2f}% ± {1.96 * fit.se:.2f}",
-                           f"per 1k · {fit.matches} matches over {fit.lineups} lineups")
-            using = "the fitted value" if ra.using_fit else f"your estimate ({ra.prior:.2f}% per 1k)"
-            self.fit_text.setText(f"Using {using}. The fit compares match totals between lineups with different "
-                                  "ratings; it's noisy until each lineup has many matches.")
-            self.fit_btn.setVisible(True)
-            self.fit_btn.setText("Use my estimate" if ra.using_fit else "Use fitted value")
-
-    def _toggle_fit(self):
-        ra = self._analysis.ratings if self._analysis else None
-        if ra is not None:
-            self.use_fit_toggled.emit(not ra.using_fit)
 
     def _fill_profiles(self, a: Analysis):
         clear_layout(self.replace_list)
