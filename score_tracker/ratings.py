@@ -14,6 +14,14 @@ the rest of the team, relative to a character at the lineup's average rating:
 
     Value = average + marginal × (effective rating − lineup average)
 
+An ace gets +10% of their base points, added to the other bonuses:
+
+    score = base × (1 + ace + everything else)
+
+so the ace bonus is ``ace / (1 + ace + everything else)`` of their score, a
+share that shrinks as the rating bonus grows. Value and the base score leave
+it out, because whoever is the ace would get it.
+
 Effective rating = rating × (1 + s_bonus × number of S aptitudes). Grades
 below A are stored but treated as A.
 
@@ -54,6 +62,21 @@ def bonus(rating: float, per_1k_pct: float) -> float:
 def base_score(score: float, rating: float, per_1k_pct: float) -> float:
     """A score with the rating bonus taken out, to compare across rating changes."""
     return score / (1 + bonus(rating, per_1k_pct))
+
+
+def ace_share(settings: Settings, rating: float | None, per_1k_pct: float) -> float:
+    """The part of an ace's score that is the ace bonus, at a team rating.
+
+    The sample from settings gives the ace's full multiplier at one rating
+    (25,962 / 8,000 = 3.245, so 0.10 / 3.245 = 3.08%); the rating bonus moves
+    it for other ratings.
+    """
+    if settings.ace_bonus <= 0 or settings.ace_sample_base <= 0:
+        return 0.0
+    multiplier = settings.ace_sample_score / settings.ace_sample_base
+    if rating:
+        multiplier += k_per_point(per_1k_pct) * (rating - settings.ace_sample_rating)
+    return settings.ace_bonus / max(multiplier, 1 + settings.ace_bonus)
 
 
 def marginal_per_point(match_total: float, rating: float, per_1k_pct: float) -> float:
@@ -234,6 +257,8 @@ class SlotValue:
     base: float | None  # rating-neutral average
     eff: float | None  # effective rating (None if unrated)
     value: float | None
+    ace: bool = False  # the ace of their team in this lineup
+    ace_points: float = 0.0  # part of ``average`` that came from the ace bonus, left out of value and base
 
     @property
     def name(self) -> str:
@@ -266,6 +291,7 @@ class RatingAnalysis:
     base_by_name: dict  # character -> rating-neutral average over the analysed matches
     frame: object = None  # prepared rows of every lineup, for comparisons
     match_size: int = 0
+    ace_share: float = 0.0  # share of an ace's score that is the ace bonus, at the reference rating
     base_by_key: dict = field(default_factory=dict)  # table row name -> same, when split by version or team
 
     @property
@@ -312,6 +338,12 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
     R = ref.rating
     marginal = marginal_per_point(T, R, k) if T and R else None
 
+    # Scores without the ace bonus, for the racers who were the ace in that match's lineup
+    aces = {l.id: roster.ace_names(l) for l in roster.lineups}
+    shares = {l.id: ace_share(settings, ratings[l.id].rating, k) for l in roster.lineups}
+    df = df.assign(net=[s * (1 - shares[l]) if n in aces.get(l, ()) else float(s)
+                        for s, l, n in zip(df["score"], df["lineup"], df["character"])])
+
     # Rating-neutral scores, per character, over the analysed matches
     by_match = match_ratings(df, ratings)
     r_row = df["match_id"].map(by_match)
@@ -319,7 +351,7 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
     base_by_name, base_by_key = {}, {}
     sub = None
     if known.any():
-        sub = df[known].assign(base=[base_score(s, r, k) for s, r in zip(df.loc[known, "score"], r_row[known])])
+        sub = df[known].assign(base=[base_score(s, r, k) for s, r in zip(df.loc[known, "net"], r_row[known])])
         base_by_name = sub.groupby("character")["base"].mean().to_dict()
         if "key" in df:  # split by version and team: also per table row
             base_by_key = sub.groupby("key")["base"].mean().to_dict()
@@ -338,12 +370,15 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
         if "build" in df:  # only this version's matches in this team
             g = g[(g["build"] == b.id) & (g["slot_team"] == d)]
         avg = float(g["score"].mean()) if len(g) else None
+        net = float(g["net"].mean()) if len(g) else None
         eff = effective_rating(b, s_bonus)
         slots.append(SlotValue(
             distance=d, build=b, matches=len(g), average=avg,
             base=slot_base(d, b),
             eff=eff,
-            value=value(avg, eff, ref.mean_eff, marginal) if avg is not None else None,
+            value=value(net, eff, ref.mean_eff, marginal) if net is not None else None,
+            ace=b.id in reference.aces,
+            ace_points=avg - net if avg is not None else 0.0,
         ))
     return RatingAnalysis(
         per_1k=k, prior=settings.rating_bonus_per_1k, fit=fit, using_fit=using_fit,
@@ -351,6 +386,7 @@ def rate(df: pd.DataFrame, roster: Roster, settings: Settings, reference: Lineup
         bonus=bonus(R, k) if R else None, marginal=marginal,
         slots=slots, by_name={s.name: s for s in slots}, base_by_name=base_by_name,
         frame=all_df, match_size=match_size, base_by_key=base_by_key,
+        ace_share=shares[reference.id],
     )
 
 

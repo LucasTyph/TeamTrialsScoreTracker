@@ -71,6 +71,7 @@ class Lineup:
     created: str = field(default_factory=_now)
     notes: str = ""
     displayed_rating: int | None = None  # the game's displayed team rating, if entered
+    aces: list = field(default_factory=list)  # build ids of the aces, at most one per team
 
     def build_ids(self) -> list[str]:
         return [b for d in DISTANCES for b in self.slots.get(d, [])]
@@ -105,6 +106,21 @@ class Roster:
             return None
         return next((b for _, b in self.members(lineup) if b.character == character), None)
 
+    def ace_names(self, lineup: Lineup | None) -> set[str]:
+        return {b.character for _, b in self.members(lineup) if b.id in lineup.aces} if lineup else set()
+
+    def ace_gaps(self, source: Lineup) -> list[tuple[Lineup, str]]:
+        """(lineup, build id) wherever one of ``source``'s aces runs in the same team of
+        another lineup and that team has no ace marked yet."""
+        aces = {d: b.character for d, b in self.members(source) if b.id in source.aces}
+        out = []
+        for l in self.lineups:
+            if l.id == source.id:
+                continue
+            taken = {d for d, b in self.members(l) if b.id in l.aces}
+            out += [(l, b.id) for d, b in self.members(l) if d not in taken and aces.get(d) == b.character]
+        return out
+
     def builds_of(self, character) -> list[Build]:
         return [b for b in self.builds.values() if b.character == character]
 
@@ -138,7 +154,8 @@ class Roster:
     def new_lineup(self, name, source: Lineup | None = None) -> Lineup:
         slots = copy.deepcopy(source.slots) if source else {d: [] for d in DISTANCES}
         lineup = Lineup(id=self._next_id("l", [l.id for l in self.lineups]), name=name, slots=slots,
-                        displayed_rating=source.displayed_rating if source else None)
+                        displayed_rating=source.displayed_rating if source else None,
+                        aces=list(source.aces) if source else [])
         self.lineups.append(lineup)
         return lineup
 
@@ -185,7 +202,8 @@ def _lineup_from(d: dict) -> Lineup:
     shown = d.get("displayed_rating")
     return Lineup(id=str(d["id"]), name=str(d.get("name") or d["id"]), slots=slots,
                   created=str(d.get("created") or _now()), notes=str(d.get("notes") or ""),
-                  displayed_rating=int(shown) if shown not in (None, "") else None)
+                  displayed_rating=int(shown) if shown not in (None, "") else None,
+                  aces=[str(b) for b in d.get("aces") or []])
 
 
 def roster_to_dict(roster: Roster) -> dict:
@@ -203,6 +221,8 @@ def roster_from_dict(data: dict) -> Roster:
     for l in lineups:
         for d in DISTANCES:
             l.slots[d] = [b for b in l.slots[d] if b in builds]
+        firsts = [next((b for b in l.slots[d] if b in l.aces), None) for d in DISTANCES]
+        l.aces = [b for b in firsts if b is not None]
     roster = Roster(builds=builds, lineups=lineups, active=str(data.get("active") or ""),
                     legacy_lineup=str(data.get("legacy_lineup") or ""))
     if lineups and not roster.lineup(roster.active):

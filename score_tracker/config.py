@@ -88,6 +88,13 @@ class Settings:
     s_aptitude_bonus: float = 0.02
     # Use the per-1k bonus fitted from your lineups instead of rating_bonus_per_1k
     use_fitted_bonus: bool = False
+    # Ace bonus: 10% of the base points, added to the other bonuses rather than
+    # multiplied. The sample is one score category of an ace as the game shows
+    # it (base points, final points) and the team rating at that time.
+    ace_bonus: float = 0.10
+    ace_sample_base: float = 8000.0
+    ace_sample_score: float = 25962.0
+    ace_sample_rating: float = 359811.0
     data_dir: Path = field(default_factory=default_data_dir)
 
     @property

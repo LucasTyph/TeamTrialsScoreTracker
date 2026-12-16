@@ -55,6 +55,8 @@ class Profile:
     eff: float | None = None
     rating_gap: float | None = None  # effective rating − lineup average
     rating_worth: float | None = None  # what that gap is worth per match
+    ace: bool = False
+    ace_points: float = 0.0  # average points from the ace bonus, left out of value
     archetype: str = ""
     reasons: list = field(default_factory=list)  # (text, sentiment: +1 good / −1 bad / 0)
 
@@ -143,6 +145,7 @@ def profiles(a: Analysis, names=None) -> list[Profile]:
             p.eff = slot.eff
             if ra.marginal is not None:
                 p.value = slot.value
+                p.ace, p.ace_points = slot.ace, slot.ace_points
                 if slot.eff is not None and ra.reference.mean_eff:
                     p.rating_gap = slot.eff - ra.reference.mean_eff
                     p.rating_worth = ra.marginal * p.rating_gap

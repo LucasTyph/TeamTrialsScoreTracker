@@ -62,13 +62,15 @@ Every score in the game is base points × (1 + opponent-rating bonus + support b
 
 ### Ratings and lineups
 
-On the **Roster** page each racer has an optional **rating** (the base rating, before S boosts) and their **surface**, **distance** and **racing style** aptitudes (S or A; Dirt teams race Mile). Each S instead of A adds 2% to the rating. You can also enter the game's **displayed team rating**.
+On the **Roster** page each racer has an optional **rating** (the base rating, before S boosts) and their **surface**, **distance** and **racing style** aptitudes (S or A; Dirt teams race Mile). Each S instead of A adds 2% to the rating. You can also enter the game's **displayed team rating**, and tick each team's **Ace**.
 
 Every score is base points × (1 + bonus), and the bonus grows with your opponents' rating, which matchmaking keeps close to yours (about 0.5 percentage points per 1k of team rating). So a higher-rated racer raises all 15 scores a little, and someone who scores less can still be the better pick. The analysis turns that into:
 
-- **Value**: a racer's average score plus what their rating adds to the rest of the team, compared with a racer at the lineup's average rating. Sort the character table by it.
-- **Base score**: the rating-neutral average (each score divided by 1 + bonus), to compare across rating changes.
+- **Value**: a racer's average score, without the ace bonus, plus what their rating adds to the rest of the team, compared with a racer at the lineup's average rating. Sort the character table by it.
+- **Base score**: the rating-neutral average (each score, without the ace bonus, divided by 1 + bonus), to compare across rating changes.
 - **Replace first** ranks by Value.
+
+**Aces** get +10% of their *base* points, added to the other bonuses rather than multiplied, so it's a smaller part of the final score and shrinks as the rating bonus grows. With 8,000 base points ending up as 25,962 at a team rating of 360k, the ace's 800 are 3.08% of the score. Value takes that share out, worked out for each match from its lineup's rating, because whoever is the ace would get it. Averages and totals elsewhere stay as scored. Aces belong to a lineup; when you mark them, the app offers to mark the same racers in lineups that have none.
 
 Racers without a rating count as the lineup's average, so nothing changes until you enter some.
 
@@ -101,6 +103,8 @@ Your settings live in `settings.toml` in the data folder (not tracked by git). M
 | `row_tolerance`, `fuzzy_match_threshold`, `min_bar_width` | 20, 0.6, 100 | OCR tuning |
 | `rating_bonus_per_1k` | 0.5 | Score bonus (percentage points) per 1k of team rating |
 | `s_aptitude_bonus` | 0.02 | Rating boost per S aptitude instead of A |
+| `ace_bonus` | 0.10 | The ace's bonus on base points (0 turns the correction off) |
+| `ace_sample_base`, `ace_sample_score`, `ace_sample_rating` | 8000, 25962, 359811 | One score category of an ace as the game shows it (base and final points) and your team rating then. Update all three to recalibrate |
 | `use_fitted_bonus` | `false` | Use the bonus fitted from your lineups instead (toggle on the Analysis page) |
 
 Lineups, racers' ratings and aptitudes live in `roster.json` in the data folder. The `[teams]` in `settings.toml` mirror the active lineup and are only read the first time, to create the lineup "Original".

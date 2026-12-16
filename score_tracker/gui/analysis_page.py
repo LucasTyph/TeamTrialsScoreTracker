@@ -242,11 +242,12 @@ CHAR_COLUMNS = [
     ("Team", "Their current team (or the last one they ran in)"),
     ("Match\ncount", "Matches they appear in"),
     ("Average", "Average score over all their matches"),
-    ("Value", "Average score plus what their rating adds to everyone's bonus, compared with a racer "
-              "at the lineup's average rating. Sort by it to see who to replace first."),
+    ("Value", "Average score, without the ace bonus, plus what their rating adds to everyone's bonus, "
+              "compared with a racer at the lineup's average rating. Sort by it to see who to replace first."),
     ("Rating", "Base rating (before S boosts) in the lineup being analysed"),
     ("Eff.\nrating", "Effective rating: +2% per S aptitude"),
-    ("Base\nscore", "Rating-neutral average: each score divided by (1 + rating bonus) of its lineup"),
+    ("Base\nscore", "Rating-neutral average: each score (without the ace bonus) divided by (1 + rating bonus) "
+                    "of its lineup"),
     ("Median", "Middle score: half their matches are above it"),
     ("Best", "Best score"),
     ("Worst", "Worst score"),
@@ -583,7 +584,10 @@ class AnalysisPage(QWidget):
         else:
             self.ratings_note.setText(
                 f"For {name}. Every score is base × (1 + bonus) and the bonus grows with your opponents' rating, "
-                "which matchmaking keeps close to yours. So more rating raises all 15 scores a little.")
+                "which matchmaking keeps close to yours. So more rating raises all 15 scores a little."
+                + (f" The ace bonus (★) is {ra.ace_share:.1%} of an ace's score at this rating; Value leaves it out."
+                   if any(sl.ace for sl in ra.slots) else
+                   " Mark your aces on the Roster page to leave their bonus out of Value."))
         self.rating_tiles.setVisible(ref.rating is not None)
         if ref.rating is not None:
             if ref.displayed:
@@ -654,7 +658,7 @@ class AnalysisPage(QWidget):
         fl.setContentsMargins(14, 12, 14, 12)
         fl.setSpacing(6)
         head = QHBoxLayout()
-        head.addWidget(label(f"{rank}. {p.name}", "h2"))
+        head.addWidget(label(f"{rank}. {p.name}" + (" ★" if p.ace else ""), "h2"))
         head.addStretch(1)
         head.addWidget(distance_badge(p.team))
         fl.addLayout(head)
@@ -677,6 +681,8 @@ class AnalysisPage(QWidget):
         ]
         if p.value is not None:
             rows.insert(1, ("Value", _int(p.value)))
+        if round(p.ace_points):
+            rows.append(("Ace bonus (not in Value)", f"{_signed(p.ace_points)} / match"))
         if p.rating_worth is not None:
             rows.append(("Rating effect", f"{_signed(p.rating_worth)} / match"))
         for r, (caption, value) in enumerate(rows):
@@ -943,7 +949,10 @@ class AnalysisPage(QWidget):
             else:
                 base = ra.base_by_name.get(character)
             val = slot.value if slot and ra.marginal is not None else None
-            name = SortItem(c.name, c.name.lower(), Qt.AlignLeft | Qt.AlignVCenter)
+            ace = slot is not None and slot.ace
+            name = SortItem(c.name + (" ★" if ace else ""), c.name.lower(), Qt.AlignLeft | Qt.AlignVCenter)
+            if ace:
+                name.setToolTip(f"Ace of the {slot.distance} team")
             team = SortItem(c.team or "—", c.team or "~", Qt.AlignLeft | Qt.AlignVCenter)
             team.setForeground(QColor(theme.distance_color(c.team)))
             cells = [
@@ -964,6 +973,8 @@ class AnalysisPage(QWidget):
                 SortItem("—" if c.rank_in_match is None else f"{c.rank_in_match:.1f}", c.rank_in_match),
                 SortItem(_pct(c.top_of_match, 0), c.top_of_match),
             ]
+            if val is not None and round(slot.ace_points):
+                cells[4].setToolTip(f"Leaves out {slot.ace_points:,.0f} points per match from the ace bonus")
             if build is not None and build.below_a:
                 cells[6].setToolTip("Grades below A are stored but treated as A (not modelled)")
             if slot is None and build is not None:

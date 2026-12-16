@@ -8,6 +8,7 @@ from dataclasses import replace
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QCompleter,
     QFormLayout,
@@ -64,6 +65,10 @@ class _Slot:
         self.name = QLineEdit()
         self.name.setPlaceholderText(f"Racer {index + 1}")
         self.name.setMinimumWidth(150)
+        self.ace = QCheckBox()
+        self.ace.setToolTip("The team's ace: gets +10% of their base points. One per team. "
+                            "The Analysis page leaves that bonus out of their Value.")
+        self.ace.toggled.connect(self._ace_toggled)
         self.version = label("", "faint")
         self.version.setMinimumWidth(56)
         self.rating = QLineEdit()
@@ -96,7 +101,7 @@ class _Slot:
     # --- state ---------------------------------------------------------------
 
     def widgets(self):
-        return (self.name, self.version, self.rating, self.surface, self.dist, self.style,
+        return (self.name, self.ace, self.version, self.rating, self.surface, self.dist, self.style,
                 self.style_grade, self.effective, self.new_btn)
 
     def show_build(self, build: Build | None, new_version=False):
@@ -164,6 +169,15 @@ class _Slot:
         self.update_effective()
         self.page.mark_dirty()
         self.page.update_totals()
+
+    def _ace_toggled(self, on):
+        if self.page.loading:
+            return
+        if on:  # one ace per team
+            for other in self.page.slots[self.distance]:
+                if other is not self:
+                    other.ace.setChecked(False)
+        self.page.mark_dirty()
 
     def _name_changed(self):
         roster = self.page.roster
@@ -273,7 +287,7 @@ class RosterPage(QWidget):
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(6)
-        heads = ["Character", "Version", "Rating", "Surface", "Distance", "Style", "Grade", "Effective", ""]
+        heads = ["Character", "Ace", "Version", "Rating", "Surface", "Distance", "Style", "Grade", "Effective", ""]
         for col, h in enumerate(heads):
             grid.addWidget(label(h, "statLabel"), 0, col)
         self.slots: dict[str, list[_Slot]] = {}
@@ -387,6 +401,7 @@ class RosterPage(QWidget):
                     if build is None:
                         slot.name.setText("")
                     slot.show_build(build)
+                    slot.ace.setChecked(build is not None and build.id in lineup.aces)
             self.displayed.setText(str(lineup.displayed_rating) if lineup and lineup.displayed_rating else "")
         finally:
             self.loading -= 1
@@ -465,9 +480,11 @@ class RosterPage(QWidget):
         if edited is not None and original is not None:
             edited.slots = {d: list(original.slots.get(d, [])) for d in DISTANCES}
             edited.displayed_rating = original.displayed_rating
+            edited.aces = list(original.aces)
         roster.active = new.id
         self.viewed = new.id
         self.status.setText(f"Saved as the new lineup “{new.name}”, now active.")
+        self._offer_aces(roster, new, original)
         self.dirty = False
         self.saved.emit(settings, roster)
 
@@ -488,6 +505,24 @@ class RosterPage(QWidget):
 
     # --- saving --------------------------------------------------------------------
 
+    def _offer_aces(self, roster: Roster, lineup: Lineup, original: Lineup | None):
+        """After marking aces, offer to mark the same racers in lineups that have none."""
+        if roster.ace_names(lineup) <= self.roster.ace_names(original):
+            return
+        gaps = roster.ace_gaps(lineup)
+        if not gaps:
+            return
+        n = len({l.id for l, _ in gaps})
+        answer = QMessageBox.question(
+            self, "Mark aces in other lineups",
+            f"{n} other lineup{'s have' if n != 1 else ' has'} the same racers in those teams, with no ace marked. "
+            "Mark them as aces there too?\n\nThe ace bonus is only taken out of matches whose lineup has "
+            "its aces marked.", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if answer == QMessageBox.Yes:
+            for l, build_id in gaps:
+                l.aces.append(build_id)
+            self.status.setText(self.status.text() + f" Aces marked in {n} other lineup{'s' if n != 1 else ''} too.")
+
     def _collect(self):
         """(roster, settings, slots_changed) from the page, or an error message."""
         if self._settings is None or self.roster is None:
@@ -499,6 +534,7 @@ class RosterPage(QWidget):
             roster.active = roster.legacy_lineup = lineup.id
             self.viewed = lineup.id
         names = []
+        aces = {}  # distance -> build
         new_slots = {d: [] for d in DISTANCES}
         for d in DISTANCES:
             for slot in self.slots[d]:
@@ -524,13 +560,19 @@ class RosterPage(QWidget):
                         label_ = f"v{len(roster.builds_of(name)) + 1}"
                         build = roster.new_build(name, label=label_, **stats)
                 new_slots[d].append(build.id)
+                if slot.ace.isChecked():
+                    aces[d] = build
         unassigned = [n.strip() for n in self.unassigned.text().split(",") if n.strip()]
         everyone = names + [n for n in unassigned if n not in names]
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             return f"Each racer can only be in one slot: {', '.join(dupes)}"
         changed = any(new_slots[d] != lineup.slots.get(d, []) for d in DISTANCES)
+        # Marking a team's first ace only fills in what was missing; a different ace is a change
+        before = {d: b.character for d, b in roster.members(lineup) if b.id in lineup.aces}
+        changed = changed or any(d not in aces or aces[d].character != name for d, name in before.items())
         lineup.slots = new_slots
+        lineup.aces = [b.id for b in aces.values()]
         text = self.displayed.text().strip()
         lineup.displayed_rating = int(text) if text else None
         hotkey = self.hotkey.text().strip().lower() or "ctrl+alt+s"
@@ -553,7 +595,7 @@ class RosterPage(QWidget):
             box.setWindowTitle("Lineup has matches")
             n = self.match_counts[self.viewed]
             box.setText(f"“{lineup.name}” already has {n} recorded match{'es' if n != 1 else ''}. "
-                        "Changing who's in it would rewrite their history.")
+                        "Changing its racers or aces would rewrite their history.")
             box.setInformativeText("Save these teams as a new lineup instead? (Recommended)")
             as_new = box.addButton("Save as new lineup", QMessageBox.AcceptRole)
             in_place = box.addButton("Change this lineup", QMessageBox.DestructiveRole)
@@ -575,6 +617,7 @@ class RosterPage(QWidget):
             roster.active = lineup.id
         self.dirty = False
         self.status.setText("Saved." + (f" “{lineup.name}” is now the active lineup." if activate else ""))
+        self._offer_aces(roster, lineup, self.roster.lineup(self.viewed))
         self.saved.emit(settings, roster)
 
     # --- filling from the game -----------------------------------------------------
