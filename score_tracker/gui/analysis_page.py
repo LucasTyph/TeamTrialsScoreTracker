@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..analysis import RECENT, Analysis, CharacterStats, Form, TeamStats, rolling_mean
+from ..analysis import RECENT, Analysis, CharacterStats, TeamStats, rolling_mean
 from ..config import DISTANCES
 from ..profiles import Profile, profiles, strongest, weakest
 from ..ratings import compare_lineups, effective_rating
@@ -57,20 +57,6 @@ def _pct(value, digits=1) -> str:
 
 def _signed_pct(value) -> str:
     return f"{'+' if value >= 0 else '−'}{abs(value) * 100:.1f}%"
-
-
-def _form_color(f: Form | None, threshold=0.01):
-    if f is None or abs(f.pct) < threshold:
-        return theme.MUTED
-    return theme.SUCCESS if f.delta > 0 else theme.DANGER
-
-
-def _form_text(f: Form | None, compact=False) -> str:
-    if f is None:
-        return f"Needs more than {RECENT} matches"
-    if compact:
-        return _signed_pct(f.pct)
-    return f"{_signed(f.delta)} ({_signed_pct(f.pct)})"
 
 
 def _when(dt) -> str:
@@ -310,14 +296,11 @@ class AnalysisPage(QWidget):
         tiles.setSpacing(12)
         self.t_matches = StatTile("Matches recorded")
         self.t_average = StatTile("Average match total")
-        self.t_median = StatTile("Median match total")
         self.t_best = StatTile("Best match")
         self.t_worst = StatTile("Worst match")
-        self.t_form = StatTile(f"Recent form (last {RECENT})")
-        for i, t in enumerate((self.t_matches, self.t_average, self.t_median,
-                               self.t_best, self.t_worst, self.t_form)):
-            tiles.addWidget(t, i // 3, i % 3)
-            tiles.setColumnStretch(i % 3, 1)
+        for i, t in enumerate((self.t_matches, self.t_average, self.t_best, self.t_worst)):
+            tiles.addWidget(t, 0, i)
+            tiles.setColumnStretch(i, 1)
         lay.addWidget(self.tiles)
 
         # Team board
@@ -766,22 +749,18 @@ class AnalysisPage(QWidget):
         o = a.overview
         self.t_matches.set(f"{o.matches}", f"{o.complete} complete · {o.partial} partial")
         if not o.complete:
-            for t in (self.t_average, self.t_median, self.t_best, self.t_worst):
+            for t in (self.t_average, self.t_best, self.t_worst):
                 t.set("—", "No complete match yet")
-            self.t_form.set("—", "No complete match yet")
             return
-        self.t_average.set(_int(o.totals.mean), f"± {o.totals.std:,.0f} typical swing (std)")
-        self.t_median.set(_int(o.totals.median), "Half your matches score above this")
-        self.t_best.set(f"{o.best.total:,}", f"{_when(o.best.played_at)} · {_signed(o.best.total - o.totals.mean)}"
+        self.t_average.set(_int(o.totals.mean), f"Median {_int(o.totals.median)} · std {_int(o.totals.std)}")
+        self.t_average.setToolTip("Median: half your matches score above it\nStd: how much a match typically "
+                                  "swings around the average")
+        self.t_best.set(f"{o.best.total:,}", f"{o.best.played_at:%b %d} · {_signed(o.best.total - o.totals.mean)}"
                         " vs avg", theme.SUCCESS)
-        self.t_worst.set(f"{o.worst.total:,}", f"{_when(o.worst.played_at)} · "
+        self.t_worst.set(f"{o.worst.total:,}", f"{o.worst.played_at:%b %d} · "
                          f"{_signed(o.worst.total - o.totals.mean)} vs avg", theme.DANGER)
-        f = o.form
-        if f is None:
-            self.t_form.set("—", f"Needs more than {RECENT} complete matches")
-        else:
-            self.t_form.set(_signed(f.delta), f"{_signed_pct(f.pct)} · last {RECENT} average "
-                            f"{f.recent:,.0f}", _form_color(f))
+        self.t_best.setToolTip(_when(o.best.played_at))
+        self.t_worst.setToolTip(_when(o.worst.played_at))
 
     # --- teams --------------------------------------------------------------
 
@@ -834,10 +813,6 @@ class AnalysisPage(QWidget):
         stats.setToolTip(f"Spread (std): {t.totals.std:,.0f}\n"
                          f"The average itself is ± {1.96 * t.totals.se:,.0f} (95%) with this many matches")
         lay.addWidget(stats)
-        form_line = label(f"Last {RECENT}: {_form_text(t.form)}" if t.form else _form_text(None), "faint")
-        if t.form:
-            form_line.setStyleSheet(f"color: {_form_color(t.form)};")
-        lay.addWidget(form_line)
         lay.addSpacing(4)
 
         best_share = max((m.share for m in t.members), default=1) or 1
@@ -1073,7 +1048,6 @@ class AnalysisPage(QWidget):
             ("Rank in match", "—" if c.rank_in_match is None else f"{c.rank_in_match:.1f} of {a.match_size}"),
             ("Team's top scorer", _pct(c.top_of_team, 0)),
             ("Match's top scorer", _pct(c.top_of_match, 0)),
-            (f"Last {RECENT} vs overall", _form_text(c.form)),
         ]
         if len(c.by_team) > 1:
             pairs.append(("By team", " · ".join(f"{p.distance or 'No team'} {_k(p.mean)} ({p.matches})"
@@ -1082,8 +1056,6 @@ class AnalysisPage(QWidget):
             grid.addWidget(label(caption, "statLabel"), r, 0)
             v = label(value, wrap=True)
             v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            if caption.startswith("Last") and c.form:
-                v.setStyleSheet(f"color: {_form_color(c.form)};")
             grid.addWidget(v, r, 1)
         grid.setColumnStretch(1, 1)
         grid.setVerticalSpacing(6)

@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .analysis import Analysis, CharacterStats
+from .analysis import Analysis
 
 Z95 = 1.96
 
@@ -49,7 +49,6 @@ class Profile:
     rank_best: int
     rank_worst: int  # 1 = highest floor
     rank_cv: int  # 1 = steadiest
-    form_pct: float | None
     vs_team: float | None  # vs their team's per-member average
     value: float | None = None
     eff: float | None = None
@@ -138,7 +137,7 @@ def profiles(a: Analysis, names=None) -> list[Profile]:
             hit_rate=hits / n if n else 0.0, hits=hits, of_best=s.mean / s.best if s.best else 0.0,
             peers=len(chars), rank_mean=_rank(means, name), rank_best=_rank(bests, name),
             rank_worst=_rank(worsts, name), rank_cv=_rank(cvs, name, higher_is_better=False),
-            form_pct=c.form.pct if c.form else None, vs_team=c.above_team_avg,
+            vs_team=c.above_team_avg,
         )
         slot = slot_of(c) if ra else None
         if slot is not None:
@@ -149,12 +148,12 @@ def profiles(a: Analysis, names=None) -> list[Profile]:
                 if slot.eff is not None and ra.reference.mean_eff:
                     p.rating_gap = slot.eff - ra.reference.mean_eff
                     p.rating_worth = ra.marginal * p.rating_gap
-        _explain(p, c)
+        _explain(p)
         out.append(p)
     return out
 
 
-def _explain(p: Profile, c: CharacterStats):
+def _explain(p: Profile):
     """Pick an archetype and plain-language reasons from the profile."""
     ceiling, floor, steady = p.third(p.rank_best), p.third(p.rank_worst), p.third(p.rank_cv)
     average = p.third(p.rank_mean)
@@ -202,7 +201,7 @@ def _explain(p: Profile, c: CharacterStats):
     if p.median < p.mean - 0.03 * p.mean:
         reasons.append((f"A few big scores lift the average: the median ({_k(p.median)}) is lower.", 0))
 
-    # Rating, team and form
+    # Rating and team
     if p.rating_worth is not None and abs(p.rating_worth) >= 500:
         if p.rating_gap < 0:
             reasons.append((f"Rating {_k(abs(p.rating_gap))} below the lineup average costs ≈{_k(abs(p.rating_worth))} "
@@ -214,10 +213,6 @@ def _explain(p: Profile, c: CharacterStats):
         word = "above" if p.vs_team > 0 else "below"
         reasons.append((f"{_signed_k(p.vs_team)} {word} their team's per-member average.",
                         +1 if p.vs_team > 0 else -1))
-    if p.form_pct is not None and abs(p.form_pct) >= 0.03:
-        word = "Improving" if p.form_pct > 0 else "Slipping"
-        reasons.append((f"{word}: last {c.form.window} matches are {p.form_pct:+.1%} vs their average.",
-                        +1 if p.form_pct > 0 else -1))
 
     # Archetype
     if average == "bottom" or p.vs_field < 0:

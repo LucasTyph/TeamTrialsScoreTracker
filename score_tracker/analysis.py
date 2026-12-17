@@ -32,7 +32,7 @@ from .config import DISTANCES, TEAM_SIZE, Settings
 from .lineups import Lineup, Roster, with_slots
 from .ratings import RatingAnalysis, rate
 
-# "Recent form" and rolling averages look at this many matches
+# Rolling averages look at this many matches
 RECENT = 10
 
 
@@ -48,33 +48,6 @@ def rolling_mean(values, window: int = RECENT) -> list[float]:
             total -= buf.pop(0)
         out.append(total / len(buf))
     return out
-
-
-@dataclass
-class Form:
-    """Average of the most recent matches compared with the overall average."""
-
-    recent: float
-    overall: float
-    window: int
-
-    @property
-    def delta(self) -> float:
-        return self.recent - self.overall
-
-    @property
-    def pct(self) -> float:
-        return self.delta / self.overall if self.overall else 0.0
-
-
-def form(values, window: int = RECENT) -> Form | None:
-    """Last ``window`` values vs. all of them (oldest first). None if there
-    aren't more values than the window, since then they'd be the same."""
-    values = list(values)
-    if len(values) <= window:
-        return None
-    recent = values[-window:]
-    return Form(sum(recent) / len(recent), sum(values) / len(values), window)
 
 
 def _std(values) -> float:
@@ -143,7 +116,6 @@ class Overview:
     totals: Spread  # complete match totals
     best: Match | None
     worst: Match | None
-    form: Form | None
 
 
 @dataclass
@@ -163,7 +135,6 @@ class TeamStats:
     totals: Spread  # team totals over the matches where the team was complete
     share_of_match: float  # average share of the match total (complete matches)
     rank: int  # 1 = strongest of the teams
-    form: Form | None
     members: list  # MemberStats, highest average first
     top: MemberStats | None
     weakest: MemberStats | None
@@ -199,7 +170,6 @@ class CharacterStats:
     top_of_team: float | None  # fraction of matches as the team's top scorer
     top_of_match: float | None  # fraction of complete matches as the top scorer
     above_team_avg: float | None  # average score minus their team's per-member average
-    form: Form | None
     by_team: list  # TeamPart per distance they ran, most matches first
     history: list = field(default_factory=list)  # (match_id, played_at, score, distance)
     best_match: tuple | None = None  # (played_at, score)
@@ -297,7 +267,6 @@ def analyze(scores: pd.DataFrame, settings: Settings, roster: Roster | None = No
         totals=spread(totals),
         best=max(complete, key=lambda m: m.total) if complete else None,
         worst=min(complete, key=lambda m: m.total) if complete else None,
-        form=form(totals),
     )
 
     # Team totals per match, for teams with all members present
@@ -400,7 +369,6 @@ def _team_stats(df, team_match, match_total, complete_ids, settings) -> list:
             totals=spread(values),
             share_of_match=sum(shares) / len(shares) if shares else 0.0,
             rank=0,
-            form=form(values),
             members=members,
             top=ranked[0] if len(ranked) > 1 else None,
             weakest=ranked[-1] if len(ranked) > 1 else None,
@@ -445,7 +413,6 @@ def _character_stats(df, settings, per_member_avg) -> list:
             top_of_team=frac(in_team["team_rank"] == 1),
             top_of_match=frac(in_match["match_rank"] == 1),
             above_team_avg=sum(gaps) / len(gaps) if gaps else None,
-            form=form(values),
             by_team=parts,
             history=[(int(m), t.to_pydatetime(), int(s), d)
                      for m, t, s, d in zip(g["match_id"], g["played_at"], g["score"], g["distance"])],

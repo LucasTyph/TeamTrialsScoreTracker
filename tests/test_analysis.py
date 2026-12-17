@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from score_tracker.analysis import analyze, form, rolling_mean, spread
+from score_tracker.analysis import analyze, rolling_mean, spread
 from score_tracker.config import Settings
 
 # Two teams of three: a 6-character "complete match"
@@ -33,13 +33,6 @@ def test_rolling_mean():
     assert rolling_mean([]) == []
 
 
-def test_form_needs_more_than_the_window():
-    assert form([1, 2, 3], window=3) is None
-    f = form([10, 10, 20, 20], window=2)
-    assert (f.recent, f.overall) == (20, 15)
-    assert f.delta == 5 and f.pct == pytest.approx(1 / 3)
-
-
 def test_spread():
     s = spread([10, 20, 30, 40])
     assert (s.n, s.mean, s.median, s.best, s.worst) == (4, 25, 25, 40, 10)
@@ -67,16 +60,7 @@ def test_overview_uses_complete_matches_only(settings):
     assert o.totals.mean == 420 and o.totals.median == 420
     assert (o.best.total, o.worst.total) == (630, 210)
     assert o.best.match_id == 4
-    assert o.form is None  # not more than 10 complete matches yet
     assert [m.complete for m in a.matches] == [True, True, False, True]
-
-
-def test_recent_form(settings):
-    rows = [(i, _ts(i), {n: (100 if i < 5 else 200) for n in TEAMS}) for i in range(15)]
-    f = analyze(_scores(rows), settings).overview.form
-    assert f.recent == 1200  # last 10 matches: all 200 × 6
-    assert f.overall == pytest.approx((5 * 600 + 10 * 1200) / 15)
-    assert f.delta > 0 and f.pct > 0
 
 
 def test_team_board(settings):

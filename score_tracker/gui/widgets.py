@@ -60,6 +60,7 @@ class StatTile(QFrame):
         lay.addWidget(self.caption)
         lay.addWidget(self.value)
         lay.addWidget(self.detail)
+        lay.addStretch(1)  # keeps the numbers level when a neighbour's detail wraps
 
     def set(self, value, detail="", color=None):
         self.value.setText(value)
