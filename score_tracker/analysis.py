@@ -178,12 +178,14 @@ class CharacterStats:
     build_id: str = ""  # the version's build id when split by version, else ""
     version: str = ""  # its label, e.g. "v2"
     team_split: bool = False  # one row per team the character ran in: ``team`` is this row's
+    ran_build: str = ""  # over all lineups: the build id and team of this row's matches, split or not
+    ran_team: str = ""
 
     def is_slot(self, slot) -> bool:
         """Whether this row is that lineup slot (not another version or team of the character)."""
         return ((self.character or self.name) == slot.name
-                and (not self.build_id or self.build_id == slot.build.id)
-                and (not self.team_split or self.team == slot.distance))
+                and (not self.ran_build or self.ran_build == slot.build.id)
+                and (not self.ran_team or self.ran_team == slot.distance))
 
 
 @dataclass
@@ -295,6 +297,23 @@ def analyze(scores: pd.DataFrame, settings: Settings, roster: Roster | None = No
         ratings = rate(df, roster, settings, reference, size, all_df)
     return Analysis(matches=matches, overview=overview, teams=teams, characters=characters, match_size=size,
                     ratings=ratings, lineup=lineup)
+
+
+def active_names(a: Analysis, roster: Roster | None) -> set[str]:
+    """Names of the rows that are in the active lineup now, in the version and team they run there."""
+    if roster is None or roster.active_lineup is None:
+        return set()
+    active = {b.character: (b.id, d) for d, b in roster.members(roster.active_lineup)}
+    if a.lineup is not None:  # one lineup: its slots say which version each row is
+        here = {b.character: (b.id, d) for d, b in roster.members(a.lineup)}
+    else:
+        here = {}
+    out = set()
+    for c in a.characters:
+        ran = here.get(c.character) if a.lineup is not None else (c.ran_build, c.ran_team)
+        if c.character in active and ran == active[c.character]:
+            out.add(c.name)
+    return out
 
 
 def _split_versions(df: pd.DataFrame, roster: Roster) -> pd.DataFrame:
@@ -422,6 +441,8 @@ def _character_stats(df, settings, per_member_avg) -> list:
             build_id=build_id,
             version=version,
             team_split=team_split,
+            ran_build=g["build"].iloc[0] if split else "",
+            ran_team=g["slot_team"].iloc[0] if split else "",
         ))
     out.sort(key=lambda c: c.scores.mean, reverse=True)
     return out

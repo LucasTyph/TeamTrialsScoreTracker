@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..analysis import RECENT, Analysis, CharacterStats, TeamStats, rolling_mean
+from ..analysis import RECENT, Analysis, CharacterStats, TeamStats, active_names, rolling_mean
 from ..config import DISTANCES
 from ..profiles import Profile, profiles, strongest, weakest
 from ..ratings import compare_lineups, effective_rating
@@ -246,6 +246,9 @@ CHAR_COLUMNS = [
 ]
 
 
+ACTIVE = "active"  # the "Active characters" choice of the character table
+
+
 class AnalysisPage(QWidget):
     delete_match_requested = Signal(int)
     move_match_requested = Signal(int, str)  # match id, lineup id
@@ -409,13 +412,14 @@ class AnalysisPage(QWidget):
         chars_head = QHBoxLayout()
         chars_head.addWidget(label("Characters", "h2"))
         chars_head.addStretch(1)
-        chars_head.addWidget(label("Team", "muted"))
-        self.team_box = QComboBox()
-        self.team_box.setMinimumWidth(140)
-        self.team_box.activated.connect(self._set_team_filter)
-        chars_head.addWidget(self.team_box)
+        chars_head.addWidget(label("Show", "muted"))
+        self.show_box = QComboBox()
+        self.show_box.setMinimumWidth(160)
+        self.show_box.setToolTip("Active characters: the 15 in your active lineup, in their current version and team")
+        self.show_box.activated.connect(self._set_show_filter)
+        chars_head.addWidget(self.show_box)
         chars_lay.addLayout(chars_head)
-        self._team_filter = ""  # distance, "" = every character
+        self._show_filter = ""  # ACTIVE, a distance, or "" = every character
         self.chars_note = label("", "muted", wrap=True)
         chars_lay.addWidget(self.chars_note)
         self.char_table = QTableWidget(0, len(CHAR_COLUMNS))
@@ -843,31 +847,39 @@ class AnalysisPage(QWidget):
 
     # --- characters ------------------------------------------------------------
 
-    def _set_team_filter(self, index):
-        self._team_filter = self.team_box.itemData(index) or ""
+    def _set_show_filter(self, index):
+        self._show_filter = self.show_box.itemData(index) or ""
         if self._analysis is not None:
             self._fill_characters(self._analysis)
 
-    def _fill_team_box(self, a: Analysis):
+    def _fill_show_box(self, a: Analysis, active):
         teams = [d for d in DISTANCES if any(c.team == d for c in a.characters)]
-        if self._team_filter not in teams:
-            self._team_filter = ""
-        self.team_box.blockSignals(True)
-        self.team_box.clear()
-        self.team_box.addItem("All characters", "")
+        box = self.show_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem("All characters", "")
+        if active:
+            box.addItem("Active characters", ACTIVE)
+        box.insertSeparator(box.count())
         for d in teams:
-            self.team_box.addItem(d, d)
-        self.team_box.setCurrentIndex(max(self.team_box.findData(self._team_filter), 0))
-        self.team_box.blockSignals(False)
+            box.addItem(f"{d} team", d)
+        if box.findData(self._show_filter) < 0:
+            self._show_filter = ""
+        box.setCurrentIndex(box.findData(self._show_filter))
+        box.blockSignals(False)
 
     def _fill_characters(self, a: Analysis):
-        self._fill_team_box(a)
+        active = active_names(a, self._roster)
+        self._fill_show_box(a, active)
         split = any(c.name != (c.character or c.name) for c in a.characters)
         self.chars_note.setText(
             "Every match each character appears in. Click a column to sort, or a character for their history."
             + (" A racer you retrained or moved to another team has a row for each version and team."
                if split else ""))
-        shown = [c for c in a.characters if not self._team_filter or c.team == self._team_filter]
+        if self._show_filter == ACTIVE:
+            shown = [c for c in a.characters if c.name in active]
+        else:
+            shown = [c for c in a.characters if self._show_filter in ("", c.team)]
         table = self.char_table
         table.setSortingEnabled(False)
         table.blockSignals(True)
@@ -883,8 +895,8 @@ class AnalysisPage(QWidget):
             slot = current.get(character)
             if slot is not None and not c.is_slot(slot):
                 slot = None  # another version or team of a racer in the lineup
-            if c.build_id and roster is not None:
-                build = roster.builds.get(c.build_id)
+            if c.ran_build and roster is not None:
+                build = roster.builds.get(c.ran_build)
             else:
                 build = slot.build if slot else (roster.latest_build(character) if roster else None)
             rating = build.rating if build else None
@@ -925,7 +937,7 @@ class AnalysisPage(QWidget):
             if build is not None and build.below_a:
                 cells[6].setToolTip("Grades below A are stored but treated as A (not modelled)")
             if slot is None and build is not None:
-                if c.build_id:
+                if c.ran_build and not c.team_split:
                     tip = f"Not in this lineup: version {build.label}"
                 elif c.team_split:
                     tip = f"Not in this lineup's {c.team or 'teams'}: version {build.label}"

@@ -275,3 +275,37 @@ def test_all_lineups_split_characters_by_team():
     assert a.ratings.by_name["C3"].average == 60000 and a.ratings.by_name["C3"].matches == 2
     names_shown = {p.name for p in profiles(a)}
     assert "C3 (Dirt)" in names_shown and "C3 (Mile)" not in names_shown
+
+
+def test_active_names_are_the_current_version_and_team():
+    from score_tracker.analysis import active_names
+    from score_tracker.config import DISTANCES
+
+    roster = Roster()
+    names = [f"C{i}" for i in range(15)]
+    builds = [roster.new_build(n, rating=10000) for n in names]
+    first = roster.new_lineup("First")
+    for i, b in enumerate(builds):
+        first.slots[DISTANCES[i // 3]].append(b.id)
+    second = roster.new_lineup("Second", first)
+    second.slots["Sprint"][0] = roster.new_version(builds[0]).id  # retrained
+    second.slots["Sprint"][1] = roster.new_build("New", rating=10000).id  # C1 replaced
+    second.slots["Mile"][0], second.slots["Dirt"][0] = builds[12].id, builds[3].id  # C3 and C12 swap teams
+    third = roster.new_lineup("Third", second)
+    v3 = roster.new_version(builds[2])
+    third.slots["Sprint"][2] = v3.id  # retrained, not played yet
+    roster.active = third.id
+    rows = [dict(match_id=m, timestamp=f"2026-01-0{m} 10:00", character=n, score=50000, distance=d, lineup=l.id)
+            for m, l in enumerate((first, second), start=1) for n, d in roster.teams(l).items()]
+    settings = Settings(roster=tuple(names), teams=roster.teams(third))
+
+    a = analyze(pd.DataFrame(rows), settings, roster)
+    active = active_names(a, roster)
+    assert {"C0 (v2)", "New", "C3 (Dirt)", "C12 (Mile)", "C4"} <= active
+    assert not active & {"C0 (v1)", "C1", "C3 (Mile)", "C12 (Dirt)"}
+    assert "C2" not in active and len(active) == 14  # its only matches are the old version's
+    assert not next(c for c in a.characters if c.name == "C2").is_slot(a.ratings.by_name["C2"])
+
+    old = active_names(analyze(pd.DataFrame(rows), settings, roster, first), roster)
+    assert old == set(names) - {"C0", "C1", "C2", "C3", "C12"}
+    assert active_names(a, None) == set()
