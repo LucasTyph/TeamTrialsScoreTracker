@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -26,9 +26,9 @@ def label(text="", name=None, wrap=False) -> QLabel:
     return w
 
 
-def card(margins=(18, 16, 18, 16), spacing=10) -> tuple[QFrame, QVBoxLayout]:
+def panel(margins=(18, 16, 18, 16), spacing=10, name="panel") -> tuple[QFrame, QVBoxLayout]:
     frame = QFrame()
-    frame.setObjectName("card")
+    frame.setObjectName(name)
     layout = QVBoxLayout(frame)
     layout.setContentsMargins(*margins)
     layout.setSpacing(spacing)
@@ -39,34 +39,99 @@ def distance_badge(distance) -> QLabel:
     text = distance or "No team"
     color = theme.distance_color(distance)
     badge = label(text, "badge")
-    badge.setStyleSheet(f"background: {theme.rgba(color, 0.18)}; color: {color};")
+    badge.setStyleSheet(f"background: {color};")
     badge.setAlignment(Qt.AlignCenter)
-    badge.setFixedHeight(20)
+    badge.setFixedHeight(22)
     return badge
 
 
 class StatTile(QFrame):
-    """Big number with a caption, inside a card."""
+    """Big number with a caption."""
 
     def __init__(self, caption):
         super().__init__()
-        self.setObjectName("card")
+        self.setObjectName("tile")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(2)
-        self.caption = label(caption, "statLabel")
         self.value = label("—", "statValue")
         self.detail = label("", "faint", wrap=True)
-        lay.addWidget(self.caption)
+        lay.addWidget(label(caption, "statLabel"))
         lay.addWidget(self.value)
         lay.addWidget(self.detail)
         lay.addStretch(1)  # keeps the numbers level when a neighbour's detail wraps
 
-    def set(self, value, detail="", color=None):
+    def set(self, value, detail=""):
         self.value.setText(value)
-        self.value.setStyleSheet(f"color: {color};" if color else "")
         self.detail.setText(detail)
         self.detail.setVisible(bool(detail))
+
+
+class Disclosure(QWidget):
+    """A titled section that stays closed until you click its title."""
+
+    opened = Signal()
+
+    def __init__(self, title):
+        super().__init__()
+        self.title = title
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.button = QPushButton()
+        self.button.setObjectName("disclosure")
+        self.button.setCheckable(True)
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.button.toggled.connect(self._toggled)
+        lay.addWidget(self.button)
+        self.content = QWidget()
+        self.body = QVBoxLayout(self.content)
+        self.body.setContentsMargins(4, 6, 4, 20)
+        self.body.setSpacing(12)
+        lay.addWidget(self.content)
+        self._toggled(False)
+
+    def _toggled(self, on):
+        self.button.setText(f"{'▾' if on else '▸'}  {self.title}")
+        self.content.setVisible(on)
+        if on:
+            self.opened.emit()
+
+
+class Pills(QWidget):
+    """A row of buttons where one is chosen."""
+
+    chosen = Signal(str)  # the choice's key, when the user picks it
+
+    def __init__(self, name="pill", spacing=6):
+        super().__init__()
+        self.name = name
+        self.group = QButtonGroup(self)
+        self.buttons = {}  # key -> button
+        self.lay = QHBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(spacing)
+
+    def set_choices(self, choices, current):
+        """``choices``: (key, text, tooltip) in order."""
+        if [c[0] for c in choices] != list(self.buttons):
+            clear_layout(self.lay)
+            self.buttons = {}
+            for key, text, tip in choices:
+                b = QPushButton(text)
+                b.setObjectName(self.name)
+                b.setCheckable(True)
+                b.setToolTip(tip)
+                b.setCursor(Qt.PointingHandCursor)
+                b.clicked.connect(lambda _=False, k=key: self.chosen.emit(k))
+                self.group.addButton(b)
+                self.buttons[key] = b
+                self.lay.addWidget(b)
+        self.set_current(current)
+
+    def set_current(self, key):
+        if key in self.buttons:
+            self.buttons[key].setChecked(True)
 
 
 def pil_to_pixmap(img: Image.Image) -> QPixmap:
@@ -84,17 +149,11 @@ def qimage_to_pil(qimg: QImage) -> Image.Image:
     return img.copy()
 
 
-def hline() -> QFrame:
-    line = QFrame()
-    line.setFixedHeight(1)
-    line.setStyleSheet(f"background: {theme.BORDER};")
-    return line
-
-
 def clear_layout(layout):
     while layout.count():
         item = layout.takeAt(0)
         if item.widget():
+            item.widget().hide()  # deleting waits for the event loop
             item.widget().deleteLater()
         elif item.layout():
             clear_layout(item.layout())
@@ -115,42 +174,26 @@ def row(*widgets, spacing=8, stretch_last=False) -> QWidget:
     return w
 
 
-class SortItem(QTableWidgetItem):
-    """Table item that sorts by a value instead of its text."""
-
-    def __init__(self, text, key=None, align=Qt.AlignRight | Qt.AlignVCenter):
-        super().__init__(text)
-        self.key = key
-        self.setTextAlignment(align)
-
-    def __lt__(self, other):
-        a, b = self.key, getattr(other, "key", None)
-        if a is None or b is None:
-            # Missing values sort last in ascending order
-            return a is not None and b is None
-        return a < b
-
-
 class Toast(QFrame):
-    """A message banner that slides in at the bottom right of a window."""
+    """A message banner at the bottom right of a window."""
 
-    KINDS = {"info": theme.ACCENT, "success": theme.SUCCESS, "warning": theme.WARNING, "error": theme.DANGER}
+    KINDS = {"info": "#3E8E68", "success": "#3E9E3A", "warning": "#C98A00", "error": theme.POST}
 
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("toast")
         self.setAttribute(Qt.WA_StyledBackground, True)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 10, 0)
+        lay.setContentsMargins(16, 0, 10, 0)
         lay.setSpacing(12)
-        self.stripe = QFrame()
-        self.stripe.setFixedWidth(4)
-        lay.addWidget(self.stripe)
+        self.dot = QFrame()
+        self.dot.setFixedSize(12, 12)
+        lay.addWidget(self.dot)
         text = QVBoxLayout()
         text.setContentsMargins(0, 10, 0, 10)
         text.setSpacing(2)
         self.title = label("", "toastTitle")
-        self.message = label("", "muted", wrap=True)
+        self.message = label("", None, wrap=True)
         text.addWidget(self.title)
         text.addWidget(self.message)
         lay.addLayout(text, 1)
@@ -166,9 +209,8 @@ class Toast(QFrame):
         self.hide()
 
     def show_message(self, title, message="", kind="info", msecs=5000):
-        color = self.KINDS.get(kind, theme.ACCENT)
-        self.stripe.setStyleSheet(f"background: {color}; border-top-left-radius: 10px;"
-                                  "border-bottom-left-radius: 10px;")
+        color = self.KINDS.get(kind, self.KINDS["info"])
+        self.dot.setStyleSheet(f"background: {color}; border-radius: 6px;")
         self.title.setText(title)
         self.message.setText(message)
         self.message.setVisible(bool(message))

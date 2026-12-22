@@ -1,16 +1,15 @@
-"""Current match: team slots, rows that need review, manual fixes."""
+"""Current match: the starting gate filling up, rows that need review, manual fixes."""
 
 from __future__ import annotations
 
 from difflib import SequenceMatcher
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QIntValidator
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QIntValidator, QPainter
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -22,16 +21,42 @@ from PySide6.QtWidgets import (
 
 from ..config import DISTANCES
 from . import theme
-from .widgets import card, clear_layout, distance_badge, label, pil_to_pixmap
+from .widgets import clear_layout, distance_badge, label, panel, pil_to_pixmap, row
 
 
 def _score_input(value=None) -> QLineEdit:
     edit = QLineEdit("" if value is None else str(value))
     edit.setPlaceholderText("Score")
     edit.setValidator(QIntValidator(0, 9_999_999))
-    edit.setMinimumWidth(60)
-    edit.setMaximumWidth(96)
+    edit.setMinimumWidth(56)
     return edit
+
+
+class Progress(QWidget):
+    """One segment per character, filled as they're found."""
+
+    def __init__(self):
+        super().__init__()
+        self.found, self.total = 0, 0
+        self.setFixedHeight(10)
+
+    def set(self, found, total):
+        self.found, self.total = found, total
+        self.setAccessibleName(f"{found} of {total} found")
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.total:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        gap = 5
+        w = (self.width() - gap * (self.total - 1)) / self.total
+        for i in range(self.total):
+            p.setBrush(QColor(theme.ACCENT if i < self.found else theme.SURFACE_2))
+            p.drawRoundedRect(QRectF(i * (w + gap), 0, w, 10), 5, 5)
+        p.end()
 
 
 class MatchPage(QWidget):
@@ -58,23 +83,25 @@ class MatchPage(QWidget):
         body = QWidget()
         scroll.setWidget(body)
         self.layout_ = QVBoxLayout(body)
-        self.layout_.setContentsMargins(28, 24, 28, 24)
-        self.layout_.setSpacing(16)
+        self.layout_.setContentsMargins(0, 8, 0, 20)
+        self.layout_.setSpacing(18)
 
+        top = QWidget()
+        top_lay = QVBoxLayout(top)
+        top_lay.setContentsMargins(28, 0, 28, 0)
+        top_lay.setSpacing(12)
         header = QHBoxLayout()
-        titles = QVBoxLayout()
-        titles.setSpacing(2)
-        titles.addWidget(label("Current match", "h1"))
-        self.subtitle = label("", "muted")
-        titles.addWidget(self.subtitle)
-        header.addLayout(titles)
+        header.setSpacing(10)
+        self.found = label("", "hero")
+        self.of_total = label("", "heroSide")
+        header.addWidget(self.found, 0, Qt.AlignBaseline)
+        header.addWidget(self.of_total, 0, Qt.AlignBaseline)
         header.addStretch(1)
         self.flag_btn = QPushButton("⚑ Flag last capture")
         self.flag_btn.setObjectName("iconButton")
         self.flag_btn.setToolTip("The last screenshot missed or misread someone? Keep it, with what was read, "
                                  "in the data folder's 'flagged' folder for improving the OCR later.")
         self.flag_btn.clicked.connect(self.flag_requested)
-        header.addWidget(self.flag_btn)
         self.discard_btn = QPushButton("Discard")
         self.discard_btn.setObjectName("danger")
         self.save_btn = QPushButton("Save as partial")
@@ -86,59 +113,68 @@ class MatchPage(QWidget):
                                    "Characters already found are kept (Discard clears them).")
         self.cancel_btn.setVisible(False)
         self.cancel_btn.clicked.connect(self.cancel_requested)
-        for b in (self.discard_btn, self.save_btn, self.cancel_btn, self.capture_btn):
-            header.addWidget(b)
+        for b in (self.flag_btn, self.discard_btn, self.save_btn, self.cancel_btn, self.capture_btn):
+            header.addWidget(b, 0, Qt.AlignVCenter)
         self.capture_btn.clicked.connect(self.capture_requested)
         self.save_btn.clicked.connect(self.save_requested)
         self.discard_btn.clicked.connect(self.discard_requested)
-        self.layout_.addLayout(header)
+        top_lay.addLayout(header)
+        self.progress = Progress()
+        top_lay.addWidget(self.progress)
+        self.hint = label("", None, wrap=True)
+        self.hint.setTextFormat(Qt.RichText)
+        top_lay.addWidget(self.hint)
+        self.layout_.addWidget(top)
 
-        self.hint = label("", "muted", wrap=True)
-        self.layout_.addWidget(self.hint)
+        # The starting gate: a bay per team, a stall per racer
+        self.gate = QFrame()
+        self.gate.setObjectName("gate")
+        self.gate.setStyleSheet(f"QFrame#gate {{ background: {theme.TEXT}; }}")
+        self.bays = QHBoxLayout(self.gate)
+        self.bays.setContentsMargins(0, 6, 0, 6)
+        self.bays.setSpacing(4)
+        self.layout_.addWidget(self.gate)
+
+        below = QWidget()
+        below_lay = QVBoxLayout(below)
+        below_lay.setContentsMargins(28, 0, 28, 0)
+        below_lay.setSpacing(14)
+        self.review_card, review_lay = panel(name="review")
+        review_head = QHBoxLayout()
+        review_head.setSpacing(14)
+        review_head.addWidget(label("Rows to review", "h2"))
+        review_head.addWidget(label("Check the picture, then pick who it is."), 1)
+        review_lay.addLayout(review_head)
+        self.review_list = QVBoxLayout()
+        self.review_list.setSpacing(10)
+        review_lay.addLayout(self.review_list)
+        below_lay.addWidget(self.review_card)
+
+        self.last_title = label("", None, wrap=True)
+        self.last_title.setTextFormat(Qt.RichText)
+        below_lay.addWidget(self.last_title)
+
         self.clipboard_box = QCheckBox("Watch the clipboard for Win+Shift+S snips")
         self.clipboard_box.setChecked(False)
         self.clipboard_box.setToolTip("Any image you copy is read as a Score Info screenshot while this is on")
         self.clipboard_box.toggled.connect(self.clipboard_toggled)
-        self.layout_.addWidget(self.clipboard_box)
+        below_lay.addWidget(self.clipboard_box, 0, Qt.AlignLeft)
+        self.layout_.addWidget(below)
+        self.layout_.addStretch(1)
 
-        self.grid_card, grid_lay = card()
-        grid_head = QHBoxLayout()
-        grid_head.addWidget(label("Your teams", "h2"))
-        grid_head.addStretch(1)
-        grid_head.addWidget(label("Lineup", "muted"))
+        # Shown in the window's top bar while this page is open
         self.lineup_box = QComboBox()
-        self.lineup_box.setMinimumWidth(200)
+        self.lineup_box.setMinimumWidth(180)
+        self.lineup_box.setAccessibleName("Active lineup")
         self.lineup_box.setToolTip("Matches you capture are saved to this lineup")
         self.lineup_box.activated.connect(
             lambda i: self.lineup_selected.emit(self.lineup_box.itemData(i) or ""))
-        grid_head.addWidget(self.lineup_box)
-        grid_lay.addLayout(grid_head)
-        self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(8)
-        grid_lay.addLayout(self.grid)
-        self.layout_.addWidget(self.grid_card)
-
-        self.review_card, review_lay = card()
-        review_lay.addWidget(label("Rows to review", "h2"))
-        review_lay.addWidget(label("The name on these rows couldn't be read. Check the picture, "
-                                   "then pick who it is.", "muted", wrap=True))
-        self.review_list = QVBoxLayout()
-        self.review_list.setSpacing(8)
-        review_lay.addLayout(self.review_list)
-        self.layout_.addWidget(self.review_card)
-
-        self.last_card, last_lay = card()
-        self.last_title = label("", "h2")
-        self.last_detail = label("", "muted", wrap=True)
-        last_lay.addWidget(self.last_title)
-        last_lay.addWidget(self.last_detail)
-        self.layout_.addWidget(self.last_card)
-        self.layout_.addStretch(1)
+        self.lineup_tool = row(label("Saving to", "muted"), self.lineup_box)
 
     # ------------------------------------------------------------------
 
-    def refresh(self, settings, acc, busy=False, last_saved=None, roster=None, last_capture=None):
+    def refresh(self, settings, acc, busy=False, last_saved=None, roster=None, last_capture=None,
+                hotkey_ok=True):
         """Redraw from the session's pending MatchAccumulator.
 
         ``last_capture`` is (time, flagged) for the most recent screenshot, if any.
@@ -159,6 +195,7 @@ class MatchPage(QWidget):
             self.lineup_box.setCurrentIndex(max(self.lineup_box.findData(roster.active), 0))
         self.lineup_box.setEnabled(self.lineup_box.count() > 1)
         self.lineup_box.blockSignals(False)
+        lineup_roster, active = roster, roster.active_lineup if roster else None
         roster = settings.roster
         final = acc.final_scores()
         inferred = {n for n, _, _ in acc.inferred()}
@@ -171,41 +208,48 @@ class MatchPage(QWidget):
         self.save_btn.setEnabled(bool(final))
         self.discard_btn.setEnabled(bool(final) or bool(acc.unnamed))
 
-        if not roster:
-            self.subtitle.setText("Set up your teams on the Roster page first")
-        elif not settings.teams and not (final or acc.unnamed):
-            self.subtitle.setText("Tip: assign your racers to their teams on the Roster page")
-        elif final or acc.unnamed:
-            self.subtitle.setText(f"{n_found} of {n_total} characters found")
+        self.found.setVisible(bool(n_total))
+        self.found.setText(str(n_found))
+        self.of_total.setText(f"of {n_total} found" if n_total else "Set up your teams on the Roster page first")
+        self.progress.set(n_found, n_total)
+        # The hotkey can be taken by another program
+        key = f"<b style='color:{theme.ACCENT}'>{hotkey if hotkey_ok else 'Capture game'}</b>"
+        if n_found or acc.unnamed:
+            text = f"Drag the list to the other end and press {key} again. The match saves itself once everyone's found."
         else:
-            self.subtitle.setText("Waiting for the first screenshot")
-        snips = " Win+Shift+S snips work too." if self.clipboard_box.isChecked() else ""
-        self.hint.setText(
-            f"In the game, open a race's Score Info and press {hotkey} (or Capture game). "
-            f"Then drag the list to the bottom and press {hotkey} again.{snips} "
-            "The match saves itself once all characters are found. Closing the app saves an "
-            "unfinished match as partial."
-        )
+            text = f"Open a race's Score Info in the game and press {key}."
+        self.hint.setText(text)
+        self.hint.setVisible(bool(n_total))
+        self.hint.setToolTip("Capture the top of the list, then the bottom. Closing the app saves an unfinished "
+                             "match as partial." + (" Win+Shift+S snips work too."
+                                                    if self.clipboard_box.isChecked() else ""))
 
         in_progress = bool(final) or bool(acc.unnamed)
-        # --- team grid ---
-        clear_layout(self.grid)
+        # --- starting gate ---
+        clear_layout(self.bays)
         columns = [d for d in DISTANCES]
         if any(n not in settings.teams for n in roster):
             columns.append("")
-        for col, distance in enumerate(columns):
+        ace_names = {b.character for _, b in lineup_roster.members(active) if b.id in active.aces} if active else set()
+        for i, distance in enumerate(columns):
             members = [n for n in roster if settings.teams.get(n, "") == distance]
-            head = QHBoxLayout()
-            head.addWidget(distance_badge(distance))
-            head.addStretch(1)
-            self.grid.addLayout(head, 0, col)
-            for r, name in enumerate(members, start=1):
-                self.grid.addWidget(self._slot(name, final.get(name), name in inferred, in_progress), r, col)
+            bay = QFrame()
+            bay.setObjectName("bay")
+            bay.setStyleSheet(f"QFrame#bay {{ background: {theme.ground(distance)[i % 2]}; }}")
+            lay = QVBoxLayout(bay)
+            lay.setContentsMargins(12, 10, 12, 14)
+            lay.setSpacing(8)
+            head = label(distance or "No team", "h2")
+            head.setStyleSheet(f"color: {theme.distance_color(distance)};")
+            lay.addWidget(head)
+            for name in members:
+                lay.addWidget(self._stall(name, distance, final.get(name), name in inferred, in_progress,
+                                          name in ace_names))
             if not members:
-                self.grid.addWidget(label("No one assigned", "faint"), 1, col)
-        for col in range(len(columns)):
-            self.grid.setColumnStretch(col, 1)
-        self.grid_card.setVisible(bool(roster))
+                lay.addWidget(label("No one assigned", "muted"))
+            lay.addStretch(1)
+            self.bays.addWidget(bay, 1)
+        self.gate.setVisible(bool(roster))
 
         # --- review rows ---
         clear_layout(self.review_list)
@@ -218,34 +262,49 @@ class MatchPage(QWidget):
         # --- last saved ---
         if last_saved is not None:
             total = sum(last_saved.scores.values())
-            kind = "Match saved" if last_saved.complete else "Partial match saved"
-            self.last_title.setText(kind)
-            text = f"{len(last_saved.scores)} characters · total {total:,}"
+            kind = "Match saved" if last_saved.complete else f"Partial match saved ({len(last_saved.scores)} characters)"
+            text = f"{kind}: <b>{total:,}</b>"
             if last_saved.inferred:
-                names = ", ".join(n for n, _ in last_saved.inferred)
-                text += f" · matched by elimination: {names}"
-            self.last_detail.setText(text)
-        self.last_card.setVisible(last_saved is not None)
+                text += ". Matched by elimination: " + ", ".join(n for n, _ in last_saved.inferred)
+            self.last_title.setText(text)
+        self.last_title.setVisible(last_saved is not None)
 
-    def _slot(self, name, score, inferred, in_progress=True) -> QFrame:
+    def _stall(self, name, distance, score, inferred, in_progress=True, ace=False) -> QFrame:
+        """A racer's place in the gate: filled in their team's colour once their score is in."""
         frame = QFrame()
-        frame.setObjectName("slotMissing" if score is None and in_progress else "slot")
+        frame.setObjectName("stall")
+        frame.setFixedHeight(88)
+        color = theme.distance_color(distance)
         lay = QVBoxLayout(frame)
-        lay.setContentsMargins(10, 7, 10, 7)
+        lay.setContentsMargins(12, 8, 10, 8)
         lay.setSpacing(2)
-        lay.addWidget(label(name))
+        who = label(name + (" ★" if ace else ""))
+        who.setToolTip(name + (", ace" if ace else ""))
+        who.setMinimumWidth(20)
+        lay.addWidget(who)
         if score is not None:
-            text = f"{score:,}" + ("  · by elimination" if inferred else "")
-            lay.addWidget(label(text, "muted"))
+            frame.setStyleSheet(f"QFrame#stall {{ background: {color}; border-radius: 6px; }}"
+                                f"QFrame#stall QLabel {{ color: {theme.INK}; }}")
+            value = label(f"{score:,}", "score")
+            lay.insertStretch(0, 1)
+            lay.addWidget(value)
+            if inferred:
+                value.setToolTip("Matched by elimination: the only one of the team left, and the only unread row")
+                who.setText(who.text() + "  (by elimination)")
+            lay.addStretch(1)
             return frame
+        border = "dashed" if in_progress else "solid"
+        edge = color if in_progress else theme.BORDER
+        frame.setStyleSheet(f"QFrame#stall {{ background: {theme.BG}; border: 2px {border} {edge};"
+                            "border-radius: 6px; }")
         if not in_progress:
-            lay.addWidget(label("—", "faint"))
             return frame
         line = QHBoxLayout()
         line.setSpacing(6)
         edit = _score_input()
+        edit.setAccessibleName(f"Score for {name}")
         ok = QPushButton("Add")
-        ok.setStyleSheet("padding: 6px 10px;")
+        ok.setStyleSheet("padding: 0 10px; border-radius: 6px; min-height: 32px;")
 
         def submit():
             if edit.text():
@@ -253,32 +312,26 @@ class MatchPage(QWidget):
 
         ok.clicked.connect(submit)
         edit.returnPressed.connect(submit)
-        line.addWidget(edit)
+        line.addWidget(edit, 1)
         line.addWidget(ok)
-        line.addStretch(1)
         lay.addLayout(line)
         return frame
 
     def _review_row(self, row, missing, settings) -> QFrame:
         frame = QFrame()
-        frame.setObjectName("reviewRow")
         lay = QHBoxLayout(frame)
-        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
 
         picture = QLabel()
         if row.crop is not None:
             pix = pil_to_pixmap(row.crop)
-            picture.setPixmap(pix.scaled(300, 46, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        picture.setStyleSheet(f"border-radius: 6px; background: {theme.BG};")
-        lay.addWidget(picture, 1)
-
-        info = QVBoxLayout()
-        info.setSpacing(4)
-        info.addWidget(distance_badge(row.distance))
+            picture.setPixmap(pix.scaled(280, 46, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         if row.read_text:
-            info.addWidget(label(f"Read as “{row.read_text}”", "faint"))
-        lay.addLayout(info)
+            picture.setToolTip(f"Read as “{row.read_text}”")
+        lay.addWidget(picture)
+        lay.addWidget(distance_badge(row.distance))
+        lay.addStretch(1)
 
         who = QComboBox()
         # Same team first, then the closest match to what OCR read
@@ -289,10 +342,13 @@ class MatchPage(QWidget):
 
         who.addItems(sorted(missing, key=rank))
         who.setMinimumWidth(160)
+        who.setAccessibleName("Who this row is")
         score = _score_input(row.score)
+        score.setFixedWidth(96)
+        score.setAccessibleName("Score of this row")
         assign = QPushButton("Assign")
         assign.setObjectName("primary")
-        ignore = QPushButton("✕")
+        ignore = QPushButton("Ignore")
         ignore.setObjectName("iconButton")
         ignore.setToolTip("Not a character row: ignore it")
 

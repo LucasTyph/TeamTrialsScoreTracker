@@ -1,31 +1,54 @@
-"""Colours and the application stylesheet."""
+"""Colours, fonts and the application stylesheet.
 
-BG = "#14161b"
-SURFACE = "#1c1f26"
-SURFACE_2 = "#242833"
-SURFACE_3 = "#2c3140"
-BORDER = "#2f3442"
-TEXT = "#e8eaf0"
-MUTED = "#9aa3b2"
-FAINT = "#6b7385"
-ACCENT = "#7c9cff"
-ACCENT_HOVER = "#93adff"
-SUCCESS = "#4cc38a"
-WARNING = "#f2b84b"
-DANGER = "#ef6461"
+The look is a racecourse: deep green around the track, mown turf (and soil for
+Dirt) where the racers are, chalk-white rails and text, and yellow for the one
+thing to look at or press.
+"""
+
+from ..config import ASSETS_DIR
+
+BG = "#0B3324"  # around the track
+SURFACE = "#10402D"  # panels
+SURFACE_2 = "#14523A"
+SURFACE_3 = "#1C6447"  # hovered and selected
+BORDER = "#2F7055"
+TEXT = "#F4F8F0"  # chalk
+MUTED = "#BFD8C8"
+FAINT = "#9FC2AF"
+INK = "#0B3324"  # text on chalk, yellow and the team colours
+ACCENT = "#FFD84D"
+ACCENT_HOVER = "#FFE485"
+SUCCESS = "#A6EE7E"
+WARNING = "#FFD84D"
+DANGER = "#FFA596"
+
+# The mown stripes of a lane, light and dark
+TURF = ("#14523A", "#175A40")
+SOIL = ("#6B4527", "#724B2C")
+POST = "#C62828"  # the winning post's red bands
 
 DISTANCE_COLORS = {
-    "Sprint": "#ff8a5b",
-    "Mile": "#4fb3ff",
-    "Medium": "#5fd39a",
-    "Long": "#b48cff",
-    "Dirt": "#d6a25e",
+    "Sprint": "#FFA27A",
+    "Mile": "#8CCBFF",
+    "Medium": "#A6EE7E",
+    "Long": "#D3BBFF",
+    "Dirt": "#F3C98B",
     "": FAINT,
 }
+
+# Bahnschrift ships with Windows 10 and 11. Segoe UI Symbol has the ★ it lacks.
+BODY_FAMILIES = ["Bahnschrift", "Segoe UI", "Segoe UI Symbol"]
+DISPLAY_FAMILIES = ["Bahnschrift SemiBold SemiCondensed", "Bahnschrift", "Segoe UI Semibold", "Segoe UI Symbol"]
+BODY_FONT, DISPLAY_FONT = (", ".join(f'"{f}"' for f in families) for families in (BODY_FAMILIES, DISPLAY_FAMILIES))
 
 
 def distance_color(distance) -> str:
     return DISTANCE_COLORS.get(distance or "", FAINT)
+
+
+def ground(distance) -> tuple[str, str]:
+    """The two stripe colours of a team's lane."""
+    return SOIL if distance == "Dirt" else TURF
 
 
 def rgba(hex_color, alpha) -> str:
@@ -35,149 +58,178 @@ def rgba(hex_color, alpha) -> str:
     return f"rgba({r}, {g}, {b}, {alpha})"
 
 
+def _asset(name) -> str:
+    return (ASSETS_DIR / name).as_posix()
+
+
 STYLESHEET = f"""
 * {{
-    font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
-    font-size: 10pt;
+    font-family: {BODY_FONT};
+    font-size: 10.5pt;
     color: {TEXT};
 }}
-QMainWindow, QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{
+QMainWindow, QDialog, QMessageBox, QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{
     background: {BG};
 }}
-QWidget#sidebar {{
-    background: {SURFACE};
-    border-right: 1px solid {BORDER};
-}}
-QLabel#appTitle {{ font-size: 13pt; font-weight: 600; }}
-QLabel#appSubtitle {{ color: {MUTED}; font-size: 9pt; }}
+QWidget#topbar {{ background: {BG}; }}
+QLabel#appTitle {{ font-family: {DISPLAY_FONT}; font-size: 15pt; }}
 QPushButton#navButton {{
-    text-align: left;
-    padding: 9px 14px;
-    border: none;
-    border-radius: 8px;
+    padding: 0 18px;
+    min-height: 38px;
+    border: 1px solid transparent;
+    border-radius: 20px;
     background: transparent;
-    color: {MUTED};
-    font-size: 10.5pt;
+    color: {TEXT};
 }}
-QPushButton#navButton:hover {{ background: {SURFACE_2}; color: {TEXT}; }}
-QPushButton#navButton:checked {{ background: {SURFACE_3}; color: {TEXT}; font-weight: 600; }}
+QPushButton#navButton:hover {{ background: {SURFACE_2}; }}
+QPushButton#navButton:checked {{ background: {TEXT}; color: {INK}; }}
+QPushButton#navButton:focus {{ border-color: {ACCENT}; }}
 
-QLabel#h1 {{ font-size: 18pt; font-weight: 600; }}
-QLabel#h2 {{ font-size: 12.5pt; font-weight: 600; }}
+QLabel#h2 {{ font-family: {DISPLAY_FONT}; font-size: 15pt; }}
 QLabel#muted {{ color: {MUTED}; }}
-QLabel#faint {{ color: {FAINT}; font-size: 9pt; }}
-QLabel#statValue {{ font-size: 20pt; font-weight: 600; }}
-QLabel#statLabel {{ color: {MUTED}; font-size: 9pt; }}
+QLabel#faint {{ color: {FAINT}; font-size: 9.5pt; }}
+QLabel#hero {{ font-family: {DISPLAY_FONT}; font-size: 54pt; color: {ACCENT}; }}
+QLabel#heroSide {{ font-family: {DISPLAY_FONT}; font-size: 24pt; }}
+QLabel#statValue {{ font-family: {DISPLAY_FONT}; font-size: 20pt; }}
+QLabel#score {{ font-family: {DISPLAY_FONT}; font-size: 23pt; }}
+QLabel#statLabel {{ color: {MUTED}; font-size: 9.5pt; }}
+QLabel#archetype {{ color: {ACCENT}; }}
 QLabel#badge {{
-    border-radius: 9px; padding: 2px 9px; font-size: 8.5pt; font-weight: 600;
+    border-radius: 10px; padding: 2px 10px; font-size: 9pt; color: {INK};
 }}
 
-QFrame#card {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 12px;
+QFrame#panel {{ background: {SURFACE}; border: none; border-radius: 10px; }}
+QFrame#tile {{ background: {SURFACE}; border: none; border-radius: 8px; }}
+
+/* Rows to review: chalk, so they stand out from the course */
+QFrame#review {{ background: {TEXT}; border: none; border-radius: 10px; }}
+QFrame#review QLabel {{ color: {INK}; }}
+QFrame#review QLineEdit, QFrame#review QComboBox {{
+    background: #FFFFFF; color: {INK}; border-color: {INK};
 }}
-QFrame#slot {{
-    background: {SURFACE_2};
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-}}
-QFrame#slotMissing {{
-    background: rgba(242, 184, 75, 0.10);
-    border: 1px dashed {WARNING};
-    border-radius: 8px;
-}}
-QFrame#reviewRow {{
-    background: {SURFACE_2};
-    border: 1px solid {BORDER};
-    border-radius: 10px;
-}}
+QFrame#review QPushButton {{ color: {INK}; border-color: {INK}; }}
+QFrame#review QPushButton:hover {{ background: #DCE8DD; }}
+QFrame#review QPushButton#iconButton {{ border-color: transparent; }}
+QFrame#review QPushButton#primary {{ background: {INK}; color: {TEXT}; }}
+QFrame#review QPushButton#primary:hover {{ background: {SURFACE_3}; }}
+QFrame#review QPushButton#primary:disabled {{ background: #9DB5A6; border-color: #9DB5A6; }}
 
 QPushButton {{
-    background: {SURFACE_2};
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    padding: 7px 14px;
+    background: transparent;
+    border: 1px solid {FAINT};
+    border-radius: 18px;
+    min-height: 34px;
+    padding: 0 16px;
 }}
-QPushButton:hover {{ background: {SURFACE_3}; }}
-QPushButton:pressed {{ background: {BORDER}; }}
-QPushButton:disabled {{ color: {FAINT}; }}
-QPushButton#primary {{
-    background: {ACCENT}; border: none; color: #0f1320; font-weight: 600;
-}}
+QPushButton:hover {{ background: {SURFACE_2}; }}
+QPushButton:pressed {{ background: {SURFACE_3}; }}
+QPushButton:focus {{ border-color: {ACCENT}; }}
+QPushButton:disabled {{ color: #7FA08F; border-color: {BORDER}; }}
+QPushButton#primary {{ background: {ACCENT}; border-color: {ACCENT}; color: {INK}; padding: 0 22px; }}
 QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
+QPushButton#primary:focus {{ border-color: {TEXT}; }}
+QPushButton#primary:disabled {{ background: {SURFACE_2}; border-color: {SURFACE_2}; color: {FAINT}; }}
 QPushButton#danger {{ color: {DANGER}; }}
-QPushButton#iconButton {{ padding: 4px 8px; background: transparent; border: none; color: {MUTED}; }}
-QPushButton#iconButton:hover {{ color: {DANGER}; }}
+QPushButton#danger:disabled {{ color: #7FA08F; }}
+QPushButton#iconButton {{ padding: 0 8px; border-color: transparent; color: {MUTED}; }}
+QPushButton#iconButton:hover {{ color: {TEXT}; }}
+QPushButton#iconButton:focus {{ border-color: {ACCENT}; }}
+QPushButton#iconButton:disabled {{ color: #7FA08F; }}
+QPushButton#iconButton::menu-indicator {{ width: 0; }}
+QPushButton#pill {{ padding: 0 14px; min-height: 32px; border-radius: 17px; border-color: {BORDER}; }}
+QPushButton#pill:checked {{ background: {TEXT}; border-color: {TEXT}; color: {INK}; }}
+QPushButton#pill:focus {{ border-color: {ACCENT}; }}
+QPushButton#viewTab {{
+    padding: 0 10px; min-height: 30px; border: none; border-bottom: 3px solid transparent;
+    border-radius: 0; color: {MUTED};
+}}
+QPushButton#viewTab:hover {{ background: transparent; color: {TEXT}; }}
+QPushButton#viewTab:checked {{ color: {TEXT}; border-bottom-color: {ACCENT}; }}
+QPushButton#viewTab:focus {{ color: {ACCENT}; }}
+QPushButton#disclosure {{
+    text-align: left; padding: 0 4px; min-height: 44px; border: none; border-top: 1px solid {BORDER};
+    border-radius: 0; font-family: {DISPLAY_FONT}; font-size: 13pt;
+}}
+QPushButton#disclosure:hover {{ color: {ACCENT}; background: transparent; }}
+QPushButton#disclosure:focus {{ color: {ACCENT}; }}
+QPushButton#racer {{ text-align: left; border: 1px solid transparent; border-radius: 8px; padding: 0; min-height: 38px; }}
+QPushButton#racer:hover {{ background: {SURFACE_2}; }}
+QPushButton#racer:focus {{ border-color: {ACCENT}; }}
 
 QLineEdit, QSpinBox, QComboBox {{
     background: {BG};
     border: 1px solid {BORDER};
-    border-radius: 7px;
-    padding: 6px 9px;
+    border-radius: 6px;
+    min-height: 32px;
+    padding: 0 10px;
     selection-background-color: {ACCENT};
-    selection-color: #0f1320;
+    selection-color: {INK};
+    placeholder-text-color: {FAINT};
 }}
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
+QLineEdit#search {{ border-radius: 17px; padding: 0 14px; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox::down-arrow {{ image: url("{_asset('chevron.png')}"); width: 12px; height: 12px; }}
+QFrame#review QComboBox::down-arrow {{ image: url("{_asset('chevron-ink.png')}"); }}
 QComboBox QAbstractItemView, QListView {{
-    background: {SURFACE_2};
+    background: {SURFACE};
+    color: {TEXT};
     border: 1px solid {BORDER};
     selection-background-color: {SURFACE_3};
+    selection-color: {TEXT};
     outline: none;
 }}
 
 QTableWidget {{
-    background: {SURFACE};
+    background: transparent;
     border: none;
     gridline-color: transparent;
-    alternate-background-color: {SURFACE_2};
     selection-background-color: {SURFACE_3};
+    outline: none;
 }}
-QTableWidget::item {{ padding: 4px 8px; }}
+QTableWidget::item {{ padding: 0 7px; border-bottom: 1px solid {SURFACE_2}; }}
+QTableWidget::item:selected {{ background: {SURFACE_3}; color: {TEXT}; }}
+QHeaderView {{ background: transparent; }}
 QHeaderView::section {{
-    background: {SURFACE};
+    background: {BG};
     color: {MUTED};
     border: none;
-    border-bottom: 1px solid {BORDER};
-    padding: 6px 8px;
-    font-size: 9pt;
+    border-bottom: 3px solid {TEXT};
+    padding: 6px 10px;
+    font-size: 9.5pt;
 }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {SURFACE_3}; border-radius: 4px; min-height: 30px; }}
+QTableWidget#sortable QHeaderView::section:hover {{ color: {ACCENT}; }}
+QHeaderView::down-arrow, QHeaderView::up-arrow {{ width: 9px; height: 9px; subcontrol-position: center right; }}
+QHeaderView::up-arrow {{ image: url("{_asset('chevron-up.png')}"); }}
+QHeaderView::down-arrow {{ image: url("{_asset('chevron.png')}"); }}
+QTableCornerButton::section {{ background: {BG}; border: none; }}
+
+QScrollBar:vertical {{ background: transparent; width: 12px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {SURFACE_3}; border-radius: 4px; min-height: 36px; }}
+QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {SURFACE_3}; border-radius: 4px; min-width: 36px; }}
+QScrollBar::handle:hover {{ background: {BORDER}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: {SURFACE_3}; border-radius: 4px; min-width: 30px; }}
-QFrame#toast {{
-    background: {SURFACE_3};
-    border: 1px solid {BORDER};
-    border-radius: 10px;
-}}
-QLabel#toastTitle {{ font-weight: 600; }}
-QLabel#chip {{
-    border-radius: 9px; padding: 2px 9px; font-size: 8.5pt; font-weight: 600;
-    background: {SURFACE_3}; color: {MUTED};
-}}
-QLabel#bigValue {{ font-size: 17pt; font-weight: 600; }}
-QFrame#teamCard {{
-    background: {SURFACE_2};
-    border: 1px solid {BORDER};
-    border-radius: 10px;
-}}
-QCheckBox {{ spacing: 8px; color: {MUTED}; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+QFrame#toast {{ background: {TEXT}; border: none; border-radius: 10px; }}
+QFrame#toast QLabel {{ color: {INK}; }}
+QFrame#toast QLabel#toastTitle {{ font-family: {DISPLAY_FONT}; font-size: 12pt; }}
+QFrame#toast QPushButton {{ color: {INK}; }}
+QFrame#toast QPushButton:hover {{ background: #DCE8DD; }}
+
+QCheckBox {{ spacing: 9px; color: {MUTED}; }}
 QCheckBox::indicator {{
-    width: 16px; height: 16px; border-radius: 4px;
-    border: 1px solid {BORDER}; background: {BG};
+    width: 18px; height: 18px; border-radius: 4px;
+    border: 1px solid {FAINT}; background: {BG};
 }}
-QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
-QTableWidget::item:selected {{ background: {SURFACE_3}; }}
-QTableWidget#compactTable {{ font-size: 9pt; }}
-QTableWidget#compactTable::item {{ padding: 4px 3px; }}
-QTableWidget#compactTable QHeaderView::section {{ padding: 4px 3px; font-size: 8.5pt; }}
-QHeaderView::section:hover {{ color: {TEXT}; }}
-QToolTip {{ background: {SURFACE_3}; color: {TEXT}; border: 1px solid {BORDER}; padding: 5px; }}
-QMenu {{ background: {SURFACE_2}; border: 1px solid {BORDER}; padding: 4px; }}
-QMenu::item {{ padding: 6px 22px; border-radius: 5px; }}
+QCheckBox::indicator:hover, QCheckBox::indicator:focus {{ border-color: {ACCENT}; }}
+QCheckBox::indicator:checked {{
+    background: {ACCENT}; border-color: {ACCENT}; image: url("{_asset('check.png')}");
+}}
+QToolTip {{ background: {TEXT}; color: {INK}; border: none; padding: 6px 8px; }}
+QMenu {{ background: {SURFACE}; border: 1px solid {BORDER}; padding: 4px; }}
+QMenu::item {{ padding: 7px 22px; border-radius: 5px; }}
 QMenu::item:selected {{ background: {SURFACE_3}; }}
 QMenu::separator {{ height: 1px; background: {BORDER}; margin: 4px 6px; }}
 """

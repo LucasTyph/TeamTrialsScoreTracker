@@ -45,7 +45,7 @@ This builds `dist/TeamTrialsScoreTracker/TeamTrialsScoreTracker.exe` (no console
 3. **Fix what OCR missed.** If a row couldn't be read, the **Current match** page shows its picture with the most likely missing name preselected. Click **Assign**, or type a missing score straight into its slot.
    While screenshots are being read, **Cancel reading** stops them (characters already found are kept; **Discard** clears those too).
 4. **Flag bad reads.** If a screenshot missed or misread someone, click **⚑ Flag last capture** on the **Current match** page (with an optional note). The screenshot and everything read from it are kept in the data folder's `flagged/` folder as examples for improving the OCR later; nothing else uses them yet.
-5. **Analysis.** Open the **Analysis** page any time. Click a character in the table to see their history, or use **Show** above the table to see only the **active characters** (your active lineup's 15, in their current version and team) or one team. With **All lineups** selected, a racer you retrained or moved to another team gets a row for each version and team (e.g. "Special Week (v2)", "Maruzensky (Dirt)"). The team comes from the lineup, so a misread badge never splits anyone.
+5. **Analysis.** Open the **Analysis** page any time to see all five teams on one track. Click a racer to open them on the **Characters** page, or a team to list only that team. The box at the top right chooses one lineup or **All lineups** for both pages. With **All lineups**, a racer you retrained or moved to another team gets a row for each version and team (e.g. "Special Week (v2)", "Maruzensky (Dirt)"). The team comes from the lineup, so a misread badge never splits anyone.
 
 The hotkey works from anywhere and captures the game window even when it's behind other windows. It never captures the rest of your screen.
 
@@ -53,12 +53,18 @@ The hotkey works from anywhere and captures the game window even when it's behin
 
 Every score in the game is base points × (1 + opponent-rating bonus + support bonus), so a single match says as much about who you faced as about your team. The analysis therefore sticks to **averages over everything you've recorded**, which get steadier with every match.
 
-- **Overview.** Matches recorded (complete and partial), average and median match total, and best and worst match.
-- **Teams.** One card per distance, ranked strongest to weakest by average team total, with its share of the match total, best, worst and CV (spread relative to the average). Members are sorted by average, with each one's share of the team total and how far they sit from the team's per-member average. A bar chart compares the five teams.
-- **Replace first** and **Top performers.** The three weakest and the three strongest racers of the lineup (by Value once ratings are in, else by average), each with an archetype (*Low ceiling*, *Boom or bust*, *Inconsistent*, *Reliable star*, …), a strip showing their worst-to-best range against the average racer, and the numbers behind it: their difference from the match average with its 95% range, how often they beat it, ceiling, floor and consistency ranked among the 15, average as a share of their best, and what their rating adds or costs per match.
-- **Match totals.** Every complete match in order, with a 10-match rolling average and your overall average.
-- **Characters.** A sortable table: team, matches, average, median, best, worst, std, CV, average share of team total, average rank in team (1–3) and in the match (1–15), and how often they top the match (plus Value, rating, effective rating and base score once ratings are in). Click one for their score history (with a rolling average) and the 95% range of their average, their gap to the team's per-member average and, for racers who changed teams, their average in each.
-- **Recent matches.** Each match's total, its lineup and its difference from your average. Delete a bad capture here, or **Move…** it to another lineup.
+The **Analysis** page is the quick look:
+
+- **Average match total**, beside every complete match in order, with a 10-match rolling average and your best and worst. Hover the average for the median and the spread.
+- **The track.** One lane per team, strongest first. Each racer's bib is their average (in thousands), the bar behind it reaches back to their worst score and the dots ahead reach their best. The striped post is the average racer. Hover a racer for the exact numbers.
+- **Top performers** and **Replace first.** The three strongest and the three weakest racers (by Value once ratings are in, else by average), each with an archetype (*Reliable star*, *Boom or bust*, *Low ceiling*, …).
+- **Recent matches**, **Compare lineups** and **Rating bonus** open when you click them. Recent matches has each match's total, its lineup and its difference from your average; delete a bad capture there, or **Move…** it to another lineup.
+
+The **Characters** page has every racer in one table:
+
+- **Filter** by team or to the **Active** ones (your active lineup's 15, in their current version and team), or type part of a name (`Ctrl+F`). All lineups starts on Active.
+- **Four views** of the table: **Overview** (range, average, Value, matches), **Spread** (median, best, worst, std, CV), **Ranking** (average share of the team's total, average rank in the team and in the match, how often they top the match) and **Rating** (Value, rating, effective rating, base score). Click a heading to sort, best first.
+- **The selected racer**, beside the table: their score history, the 95% range of their average, their difference from the match and team averages, what their rating adds or costs per match, what stands out about them and, for racers who changed teams, their average in each. The arrow keys move through the table.
 
 ### Ratings and lineups
 
@@ -66,7 +72,7 @@ On the **Roster** page each racer has an optional **rating** (the base rating, b
 
 Every score is base points × (1 + bonus), and the bonus grows with your opponents' rating, which matchmaking keeps close to yours (about 0.5 percentage points per 1k of team rating). So a higher-rated racer raises all 15 scores a little, and someone who scores less can still be the better pick. The analysis turns that into:
 
-- **Value**: a racer's average score, without the ace bonus, plus what their rating adds to the rest of the team, compared with a racer at the lineup's average rating. Sort the character table by it.
+- **Value**: a racer's average score, without the ace bonus, plus what their rating adds to the rest of the team, compared with a racer at the lineup's average rating. Sort the **Characters** table by it.
 - **Base score**: the rating-neutral average (each score, without the ace bonus, divided by 1 + bonus), to compare across rating changes.
 - **Replace first** ranks by Value.
 
@@ -74,7 +80,7 @@ Every score is base points × (1 + bonus), and the bonus grows with your opponen
 
 Racers without a rating count as the lineup's average, so nothing changes until you enter some.
 
-**Lineups** are named versions of your 15. Each captured match is saved to the **active** lineup (switch it on the **Current match** page; the app warns if it reads a racer from another lineup). Re-trained a racer? Use **New version** on their slot. Changing who's in a lineup that already has matches offers to **save it as a new lineup**, so history stays truthful. On the Analysis page, filter by lineup, **compare two lineups** (difference per match, team and slot, with a 95% range and roughly how many matches it takes to tell).
+**Lineups** are named versions of your 15. Each captured match is saved to the **active** lineup (switch it at the top right of the **Current match** page; the app warns if it reads a racer from another lineup). Re-trained a racer? Use **New version** on their slot. Changing who's in a lineup that already has matches offers to **save it as a new lineup**, so history stays truthful. On the Analysis page, pick a lineup at the top right, or open **Compare lineups** (difference per match, team and slot, with a 95% range and roughly how many matches it takes to tell).
 
 Rules:
 - Match totals are the sum of the 15 racers' scores. The game's own total also adds team bonuses, so it's a little higher; since that difference is consistent, comparisons aren't affected.
@@ -148,7 +154,7 @@ match_id,timestamp,character,score,distance,lineup
 │   ├── storage.py            # scores.csv
 │   ├── config.py             # Settings and settings.toml
 │   ├── characters.py         # Known names for autocomplete
-│   └── assets/icon.png       # App icon
+│   └── assets/               # App icon and small interface icons
 ├── main.py                   # Shortcut for python -m score_tracker
 ├── scripts/start.bat         # Windows launcher (no console window)
 ├── scripts/build_exe.py      # Builds the .exe with PyInstaller

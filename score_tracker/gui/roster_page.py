@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -29,7 +30,7 @@ from ..config import DISTANCES, TEAM_SIZE, Settings
 from ..lineups import DEFAULT_GRADE, GRADES, STYLES, Build, Lineup, Roster
 from ..ratings import effective_rating, lineup_rating
 from . import theme
-from .widgets import card, distance_badge, label
+from .widgets import label
 
 # The user never runs anything below A, so S and A come first
 GRADE_CHOICES = ("S", "A") + tuple(g for g in GRADES if g not in ("S", "A"))
@@ -51,7 +52,7 @@ def _grade_box(tip) -> QComboBox:
     box = QComboBox()
     box.addItems(GRADE_CHOICES)
     box.setToolTip(tip)
-    box.setFixedWidth(58)
+    box.setFixedWidth(62)
     return box
 
 
@@ -64,24 +65,24 @@ class _Slot:
         self.new_version = False
         self.name = QLineEdit()
         self.name.setPlaceholderText(f"Racer {index + 1}")
-        self.name.setMinimumWidth(150)
+        self.name.setMinimumWidth(140)
         self.ace = QCheckBox()
         self.ace.setToolTip("The team's ace: gets +10% of their base points. One per team. "
                             "The Analysis page leaves that bonus out of their Value.")
         self.ace.toggled.connect(self._ace_toggled)
         self.version = label("", "faint")
-        self.version.setMinimumWidth(56)
+        self.version.setMinimumWidth(44)
         self.rating = QLineEdit()
         self.rating.setPlaceholderText("Rating")
         self.rating.setValidator(QIntValidator(0, 999_999))
-        self.rating.setFixedWidth(76)
+        self.rating.setFixedWidth(80)
         self.rating.setToolTip("Base rating, before S aptitude boosts (optional)")
         self.surface = _grade_box(f"{_surface(distance)} aptitude")
         self.dist = _grade_box(f"{_race_distance(distance)} aptitude")
         self.style = QComboBox()
         self.style.addItems(("", *STYLES))
         self.style.setToolTip("Racing style they run")
-        self.style.setFixedWidth(76)
+        self.style.setFixedWidth(82)
         self.style_grade = _grade_box("Aptitude for that racing style")
         self.effective = label("—", "muted")
         self.effective.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -201,6 +202,20 @@ class _Slot:
         self.rating.selectAll()
 
 
+class Status(QLabel):
+    """A line of feedback that takes no space while there's nothing to say."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("archetype")
+        self.setWordWrap(True)
+        self.hide()
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 class RosterPage(QWidget):
     saved = Signal(object, object)  # (Settings, Roster)
     detect_requested = Signal()  # capture the game and read names from it
@@ -223,39 +238,18 @@ class RosterPage(QWidget):
         body = QWidget()
         scroll.setWidget(body)
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(28, 24, 28, 24)
+        lay.setContentsMargins(28, 14, 28, 24)
         lay.setSpacing(16)
 
-        header = QHBoxLayout()
-        titles = QVBoxLayout()
-        titles.setSpacing(2)
-        titles.addWidget(label("Roster", "h1"))
-        titles.addWidget(label("Your lineups: five teams of three, with each racer's rating and aptitudes. "
-                               "Names must match the game.", "muted", wrap=True))
-        header.addLayout(titles, 1)
-        self.detect_btn = QPushButton("Fill from game screen")
-        self.detect_btn.setToolTip("Open a race's Score Info in the game, then click this. "
-                                   "Do it again after scrolling down to get everyone.")
-        self.detect_btn.clicked.connect(self.detect_requested)
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setObjectName("primary")
-        self.save_btn.clicked.connect(self._save)
-        header.addWidget(self.detect_btn)
-        header.addWidget(self.save_btn)
-        lay.addLayout(header)
-        self.status = label("", "muted", wrap=True)
-        lay.addWidget(self.status)
-
-        # Lineup bar
-        bar_card, bar_lay = card()
+        # The lineup being edited, and what to do with it
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        bar.addWidget(label("Lineup", "h2"))
         self.lineup_box = QComboBox()
         self.lineup_box.setMinimumWidth(240)
+        self.lineup_box.setAccessibleName("Lineup to edit")
         self.lineup_box.activated.connect(self._lineup_picked)
         bar.addWidget(self.lineup_box)
-        self.new_lineup_btn = QPushButton("New lineup")
+        self.new_lineup_btn = QPushButton("New")
         self.new_lineup_btn.setToolTip("Save what's on this page as a new lineup (a copy) and make it active")
         self.new_lineup_btn.clicked.connect(self._new_lineup)
         self.rename_btn = QPushButton("Rename")
@@ -266,84 +260,98 @@ class RosterPage(QWidget):
         for b in (self.new_lineup_btn, self.rename_btn, self.activate_btn):
             bar.addWidget(b)
         bar.addStretch(1)
-        bar_lay.addLayout(bar)
+        self.detect_btn = QPushButton("Fill from game screen")
+        self.detect_btn.setToolTip("Open a race's Score Info in the game, then click this. "
+                                   "Do it again after scrolling down to get everyone.")
+        self.detect_btn.clicked.connect(self.detect_requested)
+        self.save_btn = QPushButton("Save")
+        self.save_btn.setObjectName("primary")
+        self.save_btn.clicked.connect(self._save)
+        bar.addWidget(self.detect_btn)
+        bar.addWidget(self.save_btn)
+        lay.addLayout(bar)
+        self.status = Status()
+        lay.addWidget(self.status)
+
         rating_row = QHBoxLayout()
+        rating_row.setSpacing(10)
         rating_row.addWidget(label("Displayed team rating", "muted"))
         self.displayed = QLineEdit()
         self.displayed.setPlaceholderText("optional, e.g. 330000")
         self.displayed.setValidator(QIntValidator(0, 99_999_999))
-        self.displayed.setFixedWidth(150)
+        self.displayed.setFixedWidth(170)
         self.displayed.setToolTip("The team rating the game shows. Used for the rating bonus when entered; "
                                   "otherwise the sum of effective ratings is used.")
         self.displayed.textChanged.connect(lambda _: (self.mark_dirty(), self.update_totals()))
         rating_row.addWidget(self.displayed)
         self.totals = label("", "faint", wrap=True)
         rating_row.addWidget(self.totals, 1)
-        bar_lay.addLayout(rating_row)
-        lay.addWidget(bar_card)
+        lay.addLayout(rating_row)
 
-        # Teams
-        teams_card, teams_lay = card()
+        # Teams: a lane each, on turf or soil
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(6)
+        edge = 8  # space between a lane's edge and its fields
+        grid.setColumnMinimumWidth(0, edge)
+        grid.setColumnMinimumWidth(11, edge)
         heads = ["Character", "Ace", "Version", "Rating", "Surface", "Distance", "Style", "Grade", "Effective", ""]
-        for col, h in enumerate(heads):
+        for col, h in enumerate(heads, start=1):
             grid.addWidget(label(h, "statLabel"), 0, col)
         self.slots: dict[str, list[_Slot]] = {}
         self.team_labels: dict[str, object] = {}
         row = 1
-        for d in DISTANCES:
+        for i, d in enumerate(DISTANCES):
+            lane = QFrame()
+            lane.setObjectName("lane")
+            lane.setStyleSheet(f"QFrame#lane {{ background: {theme.ground(d)[i % 2]}; border-top: 3px solid {theme.TEXT}; }}")
+            grid.addWidget(lane, row, 0, TEAM_SIZE + 2, 12)  # behind the team's rows
             head = QHBoxLayout()
-            head.addWidget(distance_badge(d))
-            head.addWidget(label(f"{_surface(d)} · {_race_distance(d)}", "faint"))
+            head.setContentsMargins(0, 8, 0, 0)
+            head.setSpacing(10)
+            name = label(d, "h2")
+            name.setStyleSheet(f"color: {theme.distance_color(d)};")
+            head.addWidget(name)
             head.addStretch(1)
             team_eff = label("", "muted")
             self.team_labels[d] = team_eff
             head.addWidget(team_eff)
-            grid.addLayout(head, row, 0, 1, len(heads))
+            grid.addLayout(head, row, 1, 1, len(heads))
             row += 1
             self.slots[d] = []
             for i in range(TEAM_SIZE):
                 slot = _Slot(self, d, i)
-                for col, w in enumerate(slot.widgets()):
+                for col, w in enumerate(slot.widgets(), start=1):
                     grid.addWidget(w, row, col)
                 self.slots[d].append(slot)
                 row += 1
-        grid.setColumnStretch(0, 1)
-        teams_lay.addLayout(grid)
-        teams_lay.addWidget(label(
-            "Ratings are optional: racers without one count as the lineup's average. Each S aptitude "
-            "instead of A adds 2% to the rating. To record a re-trained racer, use New version "
-            "rather than editing their rating, so old matches keep the old one.", "faint", wrap=True))
-        teams_lay.addWidget(label("Not on a team (kept for old matches)", "faint"))
-        self.unassigned = QLineEdit()
-        self.unassigned.setPlaceholderText("Comma-separated names")
-        teams_lay.addWidget(self.unassigned)
-        lay.addWidget(teams_card)
+            grid.setRowMinimumHeight(row, 8)
+            row += 1
+        grid.setColumnStretch(1, 1)
+        lay.addLayout(grid)
+        lay.addWidget(label(
+            "Ratings are optional. When you re-train a racer, use New version so old matches keep the old rating.",
+            "faint", wrap=True))
 
-        prefs_card, prefs_lay = card()
-        prefs_lay.addWidget(label("Capture", "h2"))
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignLeft)
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(10)
+        self.unassigned = QLineEdit()
+        self.unassigned.setPlaceholderText("Comma-separated names")
+        self.unassigned.setToolTip("Racers not on a team, kept for old matches")
         self.hotkey = QLineEdit()
         self.hotkey.setPlaceholderText("ctrl+alt+s")
+        self.hotkey.setToolTip("Works from anywhere, and captures the game even behind other windows")
         self.process = QLineEdit()
-        for field in (self.hotkey, self.process):
-            field.setFixedWidth(280)
-        form.addRow("Capture hotkey", self.hotkey)
-        form.addRow("Game process", self.process)
-        prefs_lay.addLayout(form)
-        prefs_lay.addWidget(label("The hotkey works from anywhere and captures the game window, "
-                                  "even if it's behind other windows. Changes apply after saving.", "faint",
-                                  wrap=True))
-        prefs_card.setMaximumWidth(560)
-        prefs_row = QHBoxLayout()
-        prefs_row.addWidget(prefs_card, 1)
-        prefs_row.addStretch(1)
-        lay.addLayout(prefs_row)
+        for field in (self.unassigned, self.hotkey, self.process):
+            field.setFixedWidth(320)
+        for text, field in (("Not on a team", self.unassigned), ("Capture hotkey", self.hotkey),
+                            ("Game process", self.process)):
+            caption = label(text)
+            caption.setMinimumHeight(field.sizeHint().height())
+            form.addRow(caption, field)
+        lay.addLayout(form)
         lay.addStretch(1)
 
     @property

@@ -127,6 +127,8 @@ class MemberStats:
     mean: float
     share: float  # average share of the team total
     current: bool  # on this team in the current settings
+    best: int = 0  # over the same matches as ``mean``
+    worst: int = 0
 
 
 @dataclass
@@ -380,6 +382,8 @@ def _team_stats(df, team_match, match_total, complete_ids, settings) -> list:
                 mean=float(g["score"].mean()),
                 share=float((g["score"] / g["team_total"]).mean()),
                 current=name in current or not current,
+                best=int(g["score"].max()),
+                worst=int(g["score"].min()),
             ))
         members.sort(key=lambda m: m.mean, reverse=True)
         ranked = [m for m in members if m.current] or members

@@ -13,11 +13,12 @@ import threading
 from datetime import datetime
 from difflib import get_close_matches
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
+from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QComboBox,
     QHBoxLayout,
     QInputDialog,
     QMainWindow,
@@ -39,6 +40,7 @@ from ..session import MatchSession
 from ..storage import append_match, delete_match, load_scores, migrate_legacy, move_match
 from . import theme
 from .analysis_page import AnalysisPage
+from .characters_page import CharactersPage
 from .match_page import MatchPage
 from .roster_page import RosterPage
 from .widgets import Toast, label, qimage_to_pil
@@ -123,8 +125,29 @@ class _Job(QRunnable):
             self.signals.failed.emit(e)
 
 
+def _round_icon(size, ratio) -> QPixmap:
+    """The app's icon in a circle."""
+    side = round(size * ratio)
+    out = QPixmap(side, side)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    circle = QPainterPath()
+    circle.addEllipse(0, 0, side, side)
+    p.setClipPath(circle)
+    p.drawPixmap(0, 0, QPixmap(str(ASSETS_DIR / "icon.png")).scaled(
+        side, side, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
+    p.end()
+    out.setDevicePixelRatio(ratio)
+    return out
+
+
+MATCH, ANALYSIS, CHARACTERS, ROSTER = range(4)  # the pages, in order
+
+
 class MainWindow(QMainWindow):
     hotkey_pressed = Signal()
+    lineup_filter_changed = Signal(str)  # lineup id, "" = all
     closing = Signal()  # emitted (synchronously) before the window closes
 
     def __init__(self):
@@ -135,58 +158,101 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(900, 600)
 
         root = QWidget()
+        root.setObjectName("page")
         self.setCentralWidget(root)
-        lay = QHBoxLayout(root)
+        lay = QVBoxLayout(root)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        sidebar = QWidget()
-        sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(210)
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(14, 18, 14, 14)
-        side.setSpacing(4)
+        topbar = QWidget()
+        topbar.setObjectName("topbar")
+        bar = QHBoxLayout(topbar)
+        bar.setContentsMargins(28, 12, 28, 12)
+        bar.setSpacing(6)
         logo = label()
-        logo.setPixmap(QPixmap(str(ASSETS_DIR / "icon.png")).scaledToHeight(40))
-        side.addWidget(logo)
-        side.addWidget(label("Score Tracker", "appTitle"))
-        side.addWidget(label("Team Trials", "appSubtitle"))
-        side.addSpacing(18)
+        logo.setPixmap(_round_icon(40, self.devicePixelRatioF()))
+        bar.addWidget(logo)
+        bar.addSpacing(6)
+        self.title = label("Score Tracker", "appTitle")
+        bar.addWidget(self.title)
+        bar.addSpacing(14)
 
         self.pages = QStackedWidget()
         self.match_page = MatchPage()
         self.analysis_page = AnalysisPage()
+        self.characters_page = CharactersPage()
         self.roster_page = RosterPage()
         self.nav = QButtonGroup(self)
         self.nav_buttons = []
         for i, (text, page) in enumerate((("Current match", self.match_page),
                                           ("Analysis", self.analysis_page),
+                                          ("Characters", self.characters_page),
                                           ("Roster", self.roster_page))):
             self.pages.addWidget(page)
             b = QPushButton(text)
             b.setObjectName("navButton")
             b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
             self.nav.addButton(b, i)
             self.nav_buttons.append(b)
-            side.addWidget(b)
-        self.nav.idClicked.connect(self.pages.setCurrentIndex)
-        self.nav_buttons[0].setChecked(True)
-        side.addStretch(1)
-        self.status = label("", "faint", wrap=True)
-        side.addWidget(self.status)
-        lay.addWidget(sidebar)
+            bar.addWidget(b)
+        bar.addStretch(1)
+
+        # Which lineup the page is about: where matches are saved, or whose matches are analysed
+        self.filter_box = QComboBox()
+        self.filter_box.setMinimumWidth(200)
+        self.filter_box.setToolTip("Analyse the matches of one lineup, or of all of them")
+        self.filter_box.setAccessibleName("Lineup to analyse")
+        self.filter_box.activated.connect(
+            lambda i: self.lineup_filter_changed.emit(self.filter_box.itemData(i) or ""))
+        self._filter_useful = False
+        bar.addWidget(self.filter_box)
+        bar.addWidget(self.match_page.lineup_tool)
+        self.nav.idClicked.connect(self.show_page)
+        lay.addWidget(topbar)
         lay.addWidget(self.pages, 1)
+        self.analysis_page.racer_opened.connect(self._open_racer)
+        self.analysis_page.team_opened.connect(self._open_team)
+        self.show_page(MATCH)
 
         self.toast = Toast(self)
 
     def show_page(self, index):
         self.nav_buttons[index].setChecked(True)
         self.pages.setCurrentIndex(index)
+        self._update_tools()
         if self.isMinimized():
             self.showNormal()
 
+    def _update_tools(self):
+        page = self.pages.currentIndex()
+        self.filter_box.setVisible(page in (ANALYSIS, CHARACTERS) and self._filter_useful)
+        self.match_page.lineup_tool.setVisible(page == MATCH)
+
+    def set_filter(self, roster, filter_id, counts):
+        """Fill the lineup choice of the Analysis and Characters pages."""
+        box = self.filter_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem("All lineups", "")
+        for l in roster.lineups:
+            box.addItem(f"{l.name} ({counts.get(l.id, 0)})", l.id)
+        box.setCurrentIndex(max(box.findData(filter_id), 0))
+        box.blockSignals(False)
+        self._filter_useful = len(roster.lineups) > 1
+        self._update_tools()
+
+    def _open_racer(self, name, team):
+        self.characters_page.show_racer(name, team)
+        self.show_page(CHARACTERS)
+
+    def _open_team(self, team):
+        self.characters_page.show_team(team)
+        self.show_page(CHARACTERS)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.title.setVisible(self.width() >= 1000)
         self.toast.reposition()
 
     def nativeEvent(self, event_type, message):
@@ -249,7 +315,7 @@ class TrackerApp(QObject):
         ap = self.window.analysis_page
         ap.delete_match_requested.connect(self._delete_match)
         ap.move_match_requested.connect(self._move_match)
-        ap.lineup_filter_changed.connect(self._set_analysis_filter)
+        self.window.lineup_filter_changed.connect(self._set_analysis_filter)
 
         QGuiApplication.clipboard().dataChanged.connect(self._clipboard_changed)
         self._remember_clipboard()
@@ -531,15 +597,13 @@ class TrackerApp(QObject):
         acc = self.session.pending
         cap = self.last_capture
         self.window.match_page.refresh(self.settings, acc, busy=self.busy > 0, last_saved=self.last_saved,
+                                       hotkey_ok=self._hotkey_registered or sys.platform != "win32",
                                        roster=self.roster,
                                        last_capture=(cap["at"], cap["flagged"]) if cap else None)
         found, total = len(acc.final_scores()), len(self.settings.roster)
         in_progress = bool(found or acc.unnamed)
         self.window.setWindowTitle(f"{APP_NAME} · {found}/{total}" if in_progress else APP_NAME)
-        hotkey = self.settings.capture_hotkey.upper() if self._hotkey_registered else "no hotkey"
-        clip = "on" if self.watch_clipboard else "off"
-        self.window.status.setText(f"Capture hotkey: {hotkey}\nClipboard snips: {clip}")
-        self.window.status.setToolTip(f"Data folder: {self.settings.data_dir}")
+        self.window.title.setToolTip(f"Data folder: {self.settings.data_dir}")
 
     def match_counts(self, scores) -> dict:
         if scores.empty:
@@ -553,8 +617,10 @@ class TrackerApp(QObject):
         if lineup is None:
             self.analysis_filter = ""
         analysis = analyze(scores, self.settings, self.roster, lineup)
-        self.window.analysis_page.refresh(analysis, self.roster, self.analysis_filter, self.match_counts(scores),
-                                          self.settings)
+        counts = self.match_counts(scores)
+        self.window.set_filter(self.roster, self.analysis_filter, counts)
+        self.window.analysis_page.refresh(analysis, self.roster, counts, self.settings)
+        self.window.characters_page.refresh(analysis, self.roster, self.settings)
 
     def refresh_all(self):
         scores = load_scores(self.settings)
@@ -654,7 +720,7 @@ def run(splash=None) -> int:
                              "Fix or delete roster.json in the data folder, then open the app again.")
         return 1
     tracker = TrackerApp(app, settings, roster)
-    tracker.window.show_page(0 if tracker.settings.roster else 2)
+    tracker.window.show_page(MATCH if tracker.settings.roster else ROSTER)
     tracker.window.show()
     if splash is not None:
         splash.finish(tracker.window)
