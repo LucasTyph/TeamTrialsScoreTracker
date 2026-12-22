@@ -8,13 +8,14 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtGui import QFontMetricsF, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
-from score_tracker.analysis import analyze  # noqa: E402
+from score_tracker.analysis import LineupTotals, analyze, lineup_totals  # noqa: E402
 from score_tracker.config import DISTANCES, Settings  # noqa: E402
 from score_tracker.gui import theme  # noqa: E402
 from score_tracker.gui.app import ANALYSIS, CHARACTERS, MATCH, ROSTER, MainWindow, _make_app  # noqa: E402
+from score_tracker.gui.charts import MatchesChart, body_font, name_lines, ticks  # noqa: E402
 from score_tracker.gui.formats import fmt_k  # noqa: E402
 from score_tracker.lineups import Roster  # noqa: E402
 from score_tracker.profiles import profiles, strongest  # noqa: E402
@@ -307,3 +308,59 @@ def test_roster_adds_up_the_team_rating_and_keeps_names_from_the_settings_file(w
     page.apply_detected([("Extra Racer", "Dirt")])  # that team is full
     assert "Couldn't place: Extra Racer" in page.status.text()
     assert "Extra Racer" not in page._collect()[1].roster
+
+
+def test_the_graph_compares_lineups_and_opens_the_one_clicked(window):
+    a = window.load()
+    roster, chart = window.roster_data, window.analysis_page.chart
+    first, second = lineup_totals(a, roster)
+    assert (first.name, len(first.totals), second.name, len(second.totals)) == ("One", 3, "Two", 2)
+    assert [l.id for l in chart.lineups] == [first.id, second.id] and chart.active == second.id
+    assert not window.analysis_page.gain.isVisibleTo(window.analysis_page)
+    assert "vs One" in chart.tip(1) and "vs" not in chart.tip(0)
+
+    opened = []
+    window.lineup_filter_changed.connect(opened.append)
+    chart.resize(600, 184)
+    for x, button in ((150, Qt.RightButton), (150, Qt.LeftButton), (450, Qt.LeftButton)):
+        chart.mouseReleaseEvent(QMouseEvent(QEvent.MouseButtonRelease, QPointF(x, 90), QPointF(x, 90), button, button,
+                                            Qt.NoModifier))
+    assert opened == [first.id, second.id]
+
+
+def test_one_lineup_shows_its_matches_and_its_gain(window):
+    page, roster = window.analysis_page, window.roster_data
+    a = window.load(roster.active)
+    assert not page.chart.lineups and page.chart.totals == [m.total for m in a.complete_matches]
+    old, new = lineup_totals(a, roster)  # also knows the lineups that are filtered out
+    assert page.gain.isVisibleTo(page) and "vs One" in page.gain.text()
+    assert fmt_k(abs(new.mean - old.mean)) in page.gain.text()
+    assert page.chart.tip(0).startswith(f"{page.chart.totals[0]:,}\n") and "of 2" in page.chart.tip(0)
+    window.load(roster.legacy_lineup)  # nothing came before the first one
+    assert not page.gain.isVisibleTo(page)
+
+
+def test_the_graph_copes_with_any_number_of_matches_and_lineups(window):
+    when = pd.Timestamp("2026-01-01 10:00").to_pydatetime()
+    chart = MatchesChart()
+    chart.resize(560, 184)
+    for totals in ([1_000_000], [1_000_000] * 3, list(range(900_000, 1_100_000, 500))):
+        chart.set_matches(totals, [when] * len(totals), sum(totals) / len(totals))
+        assert not chart.grab().isNull()
+        assert chart.hit(0) == 0 and chart.hit(560) == len(totals) - 1
+    lineups = [LineupTotals(str(i), f"Lineup {i}", [1_000_000 + i], when, when) for i in range(30)]
+    chart.set_lineups(lineups, "29")
+    assert not chart.grab().isNull()
+    assert len(chart.shown_lineups()) == 10 and chart.shown_lineups()[-1].id == "29"
+    assert "vs Lineup 19" in chart.tip(0)  # the one before it, though it isn't drawn
+
+
+def test_graph_labels(window):
+    for lo, hi in ((980_000, 1_020_000), (907_153, 1_086_947), (0, 7), (1_000_000, 2_000_000)):
+        found = ticks(lo, hi)
+        assert 1 <= len(found) <= 5 and all(lo <= t <= hi for t in found)
+    fm = QFontMetricsF(body_font(9))
+    wide = fm.horizontalAdvance("Masters 1.8") + 1
+    assert name_lines("Grand Masters 1.8", fm, wide) == ["Grand", "Masters 1.8"]
+    assert name_lines("Grand Masters 1.8", fm, fm.horizontalAdvance("…1.8") + 1) == ["…1.8"]
+    assert len(name_lines("Unbreakablyverylongname", fm, 40)) == 1

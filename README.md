@@ -55,7 +55,7 @@ Every score in the game is base points × (1 + opponent-rating bonus + support b
 
 The **Analysis** page is the quick look:
 
-- **Average match total**, beside every complete match in order, with a 10-match rolling average and your best and worst. Hover the average for the median and the spread.
+- **Average match total**, beside a graph. With all lineups, it shows each lineup's average in the order you first played them, with every match as a faint dot behind it, so you can see whether your changes are paying off; click a lineup to open it. With one lineup, it shows each match above or below the average, and how the lineup compares with the one before it. Hover the average for the median and the spread.
 - **The track.** One lane per team, strongest first. Each racer's bib is their average (in thousands), the bar behind it reaches back to their worst score and the dots ahead reach their best. The striped post is the average racer. Hover a racer for the exact numbers.
 - **Top performers** and **Replace first.** The three strongest and the three weakest racers (by Value once ratings are in, else by average), each with their Value, rating, average and an archetype (*Reliable star*, *Boom or bust*, *Low ceiling*, …).
 - **Recent matches**, **Compare lineups** and **Rating bonus** open when you click them. Recent matches has each match's total, its lineup and its difference from your average; delete a bad capture there, or **Move…** it to another lineup.

@@ -213,6 +213,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.pages, 1)
         self.analysis_page.racer_opened.connect(self._open_racer)
         self.analysis_page.team_opened.connect(self._open_team)
+        self.analysis_page.lineup_opened.connect(self.lineup_filter_changed)
         self.show_page(MATCH)
 
         self.toast = Toast(self)

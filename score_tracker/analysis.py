@@ -301,6 +301,40 @@ def analyze(scores: pd.DataFrame, settings: Settings, roster: Roster | None = No
                     ratings=ratings, lineup=lineup)
 
 
+@dataclass
+class LineupTotals:
+    """The complete matches of one lineup, oldest first."""
+
+    id: str
+    name: str
+    totals: list
+    first: datetime
+    last: datetime
+
+    @property
+    def mean(self) -> float:
+        return sum(self.totals) / len(self.totals)
+
+
+def lineup_totals(a: Analysis, roster: Roster | None) -> list[LineupTotals]:
+    """Every lineup with a complete match, in the order they were first played, whatever the lineup filter."""
+    if roster is None or a.ratings is None or a.ratings.frame is None:
+        return []
+    df = a.ratings.frame
+    per_match = df.groupby("match_id", sort=False).agg(
+        total=("score", "sum"), n=("score", "size"), played_at=("played_at", "first"), lineup=("lineup", "first"))
+    out = {}
+    for m in per_match[per_match["n"] >= a.ratings.match_size].sort_values("played_at", kind="stable").itertuples():
+        lineup = roster.lineup(m.lineup)
+        if lineup is None:
+            continue
+        played = m.played_at.to_pydatetime()
+        run = out.setdefault(lineup.id, LineupTotals(lineup.id, lineup.name, [], played, played))
+        run.totals.append(int(m.total))
+        run.last = played
+    return list(out.values())
+
+
 def active_names(a: Analysis, roster: Roster | None) -> set[str]:
     """Names of the rows that are in the active lineup now, in the version and team they run there."""
     if roster is None or roster.active_lineup is None:

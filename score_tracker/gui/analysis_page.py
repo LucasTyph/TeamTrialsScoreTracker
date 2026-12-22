@@ -6,6 +6,8 @@ page, and the rest waits in the closed sections at the bottom.
 
 from __future__ import annotations
 
+from html import escape
+
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
@@ -23,12 +25,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..analysis import Analysis
+from ..analysis import Analysis, lineup_totals
 from ..profiles import Profile, profiles, strongest, weakest
-from ..ratings import compare_lineups
+from ..ratings import compare_lineups, diff
 from . import theme
-from .charts import HistoryChart, TrackWidget, draw_star
-from .formats import fmt_int, fmt_k, signed, signed_pct, when
+from .charts import MatchesChart, TrackWidget, draw_star
+from .formats import MINUS, fmt_int, fmt_k, signed, signed_pct, when
 from .widgets import Disclosure, StatTile, clear_layout, label, row
 
 
@@ -110,6 +112,7 @@ class AnalysisPage(QWidget):
     move_match_requested = Signal(int, str)  # match id, lineup id
     racer_opened = Signal(str, str)  # character, team
     team_opened = Signal(str)
+    lineup_opened = Signal(str)  # lineup id
 
     def __init__(self):
         super().__init__()
@@ -144,10 +147,14 @@ class AnalysisPage(QWidget):
         self.hero_caption = label("", "muted")
         titles.addWidget(self.hero_caption)
         self.average = label("—", "hero")
+        self.average.setMinimumWidth(240)
         titles.addWidget(self.average)
+        self.gain = label("", "muted", wrap=True)
+        titles.addWidget(self.gain)
         titles.addStretch(1)
         hero.addLayout(titles)
-        self.chart = HistoryChart(124)
+        self.chart = MatchesChart()
+        self.chart.lineup_clicked.connect(self.lineup_opened)
         hero.addWidget(self.chart, 1)
         lay.addWidget(self.hero)
 
@@ -284,6 +291,7 @@ class AnalysisPage(QWidget):
         self.hero_caption.setText(f"Average match total, {n}" + (f" ({o.partial} partial)" if o.partial else ""))
         complete = a.complete_matches
         self.chart.setVisible(bool(complete))
+        self.gain.hide()
         if not complete:
             self.average.setText("—")
             self.average.setToolTip("No complete match yet")
@@ -291,7 +299,25 @@ class AnalysisPage(QWidget):
         self.average.setText(fmt_int(o.totals.mean))
         self.average.setToolTip(f"Median {fmt_int(o.totals.median)}: half your matches score above it\n"
                                 f"Std {fmt_int(o.totals.std)}: how much a match typically swings around the average")
-        self.chart.set_data([m.total for m in complete], [m.played_at for m in complete], o.totals.mean)
+        history = lineup_totals(a, self._roster)
+        if a.lineup is None and len(history) > 1:
+            self.chart.set_lineups(history, self._roster.active)
+            return
+        self.chart.set_matches([m.total for m in complete], [m.played_at for m in complete], o.totals.mean)
+        here = next((i for i, l in enumerate(history) if a.lineup is not None and l.id == a.lineup.id), 0)
+        if here:
+            self._fill_gain(history[here - 1], history[here])
+
+    def _fill_gain(self, old, new):
+        """How much better the lineup does than the one before it."""
+        d = diff(old.totals, new.totals)
+        sure = d is not None and d.significant
+        color = theme.MUTED if not sure else theme.SUCCESS if d.delta > 0 else theme.DANGER
+        gain = new.mean - old.mean
+        self.gain.setText(f"<span style='color:{color}'>{'+' if gain >= 0 else MINUS}{fmt_k(abs(gain))}</span> "
+                          f"vs {escape(old.name)}" + ("" if sure else "<br>Could still be luck"))
+        self.gain.setToolTip(f"{old.name} averaged {old.mean:,.0f}" + (f": {self._verdict(d)}" if d else ""))
+        self.gain.show()
 
     def _fill_track(self, a: Analysis):
         aces = [(sl.name, sl.distance) for sl in a.ratings.slots if sl.ace] if a.ratings else []

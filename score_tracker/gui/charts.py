@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..analysis import RECENT, rolling_mean
 from . import theme
+from .formats import fmt_k, signed
 
 
 def display_font(size) -> QFont:
@@ -298,6 +299,265 @@ class TrackWidget(QWidget):
             p.setBrush(QColor(theme.FAINT))
             p.drawRoundedRect(QRectF(x + 37, y - 6, 18, 12), 6, 6)
             x += 100
+
+
+def ordinal(n) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def ticks(lo, hi) -> list[float]:
+    """Two to four round values between ``lo`` and ``hi`` for an axis."""
+    span = (hi - lo) or 1
+    size = 10 ** math.floor(math.log10(span))
+    step = next(s for s in (size / 5, size / 2, size, size * 2, size * 5) if span / s <= 4)
+    return [step * i for i in range(math.ceil(lo / step), math.floor(hi / step) + 1)]
+
+
+def name_lines(name, fm, width) -> list[str]:
+    """A lineup's name on at most two lines. The end is what tells names apart, so the start is cut first."""
+    words = name.split()
+    for start in range(len(words)):
+        rest = words[start:]
+        mark = "…" if start else ""
+        for cut in range(len(rest), 0, -1):
+            lines = [mark + " ".join(rest[:cut])] + ([" ".join(rest[cut:])] if cut < len(rest) else [])
+            if all(fm.horizontalAdvance(line) <= width for line in lines):
+                return lines
+    return [fm.elidedText(name, Qt.ElideMiddle, width)]
+
+
+class MatchesChart(QWidget):
+    """Match totals. With several lineups: each one's average, so you can see whether they're getting better.
+    With one: every match above or below its average.
+    """
+
+    lineup_clicked = Signal(str)  # lineup id
+
+    TOP = 24  # room for the title
+    COLUMN = 54  # the least a lineup needs for its label
+    AXIS = 48  # room for the scale's labels
+    END = 58  # room for "average" at the end of its line
+
+    def __init__(self, height=184):
+        super().__init__()
+        self.lineups = []  # LineupTotals. Empty: one lineup's matches
+        self.active = ""
+        self.totals, self.dates, self.average = [], [], 0.0
+        self._hover = None
+        self.setFixedHeight(height)
+        self.setMinimumWidth(240)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setMouseTracking(True)
+
+    def set_lineups(self, lineups, active=""):
+        self.lineups, self.active, self._hover = list(lineups), active, None
+        self.setAccessibleName("Average match total of each lineup: "
+                               + ", ".join(f"{l.name} {l.mean:,.0f}" for l in self.lineups))
+        self.update()
+
+    def set_matches(self, totals, dates, average):
+        self.lineups, self._hover = [], None
+        self.totals, self.dates, self.average = list(totals), list(dates), average
+        self.setAccessibleName(f"{len(self.totals)} matches, average {average:,.0f}, best {max(self.totals):,.0f}, "
+                               f"worst {min(self.totals):,.0f}")
+        self.update()
+
+    # --- geometry --------------------------------------------------------------
+
+    def shown_lineups(self) -> list:
+        """The latest ones, as many as there's room for."""
+        return self.lineups[-max(int(self.width() // self.COLUMN), 1):]
+
+    def _scale(self, values, top, bottom):
+        lo, hi = min(values), max(values)
+        short = max(abs(hi) * 0.04, 1) - (hi - lo)  # don't blow tiny differences up to the full height
+        if short > 0:
+            lo, hi = lo - short / 2, hi + short / 2
+        return lo, hi, lambda v: bottom - (bottom - top) * (v - lo) / (hi - lo)
+
+    def _match_x(self, i) -> float:
+        room = self.width() - self.AXIS - self.END
+        return self.AXIS + min(room / len(self.totals), 90) * (i + 0.5)
+
+    def hit(self, x) -> int | None:
+        """The index of the lineup or match at ``x``."""
+        if self.lineups:
+            shown = self.shown_lineups()
+            i = int(x // (self.width() / len(shown)))
+            return i if 0 <= i < len(shown) else None
+        if not self.totals:
+            return None
+        return min(range(len(self.totals)), key=lambda i: abs(self._match_x(i) - x))
+
+    def tip(self, i) -> str:
+        if self.lineups:
+            l = self.shown_lineups()[i]
+            before = self.lineups.index(l) - 1
+            n = len(l.totals)
+            text = f"{l.name}\nAverage {l.mean:,.0f} over {n} match{'es' if n != 1 else ''}"
+            if before >= 0:
+                old = self.lineups[before]
+                text += f"\n{signed(l.mean - old.mean)} vs {old.name}"
+            return text + f"\nBest {max(l.totals):,}, worst {min(l.totals):,}\nClick to see its matches"
+        v = self.totals[i]
+        place = 1 + sum(t > v for t in self.totals)
+        return (f"{v:,}\n{signed(v - self.average)} vs the average\n"
+                f"{ordinal(place) + ' best' if place > 1 else 'Best'} of {len(self.totals)}\n"
+                f"{self.dates[i]:%a %b %d, %H:%M}")
+
+    # --- mouse -------------------------------------------------------------------
+
+    def mouseMoveEvent(self, event):
+        i = self.hit(event.position().x())
+        if i != self._hover:
+            self._hover = i
+            self.setCursor(Qt.PointingHandCursor if self.lineups and i is not None else Qt.ArrowCursor)
+            self.update()
+        if i is not None:
+            QToolTip.showText(event.globalPosition().toPoint(), self.tip(i), self)
+
+    def leaveEvent(self, event):
+        self._hover = None
+        self.update()
+
+    def mouseReleaseEvent(self, event):
+        if self.lineups and event.button() == Qt.LeftButton:
+            i = self.hit(event.position().x())
+            if i is not None:
+                self.lineup_clicked.emit(self.shown_lineups()[i].id)
+
+    # --- drawing -------------------------------------------------------------------
+
+    def paintEvent(self, event):
+        if not (self.lineups or self.totals):
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if self.lineups:
+            self._paint_lineups(p)
+        else:
+            self._paint_matches(p)
+        p.end()
+
+    def _title(self, p, text):
+        p.setFont(body_font(10))
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(QRectF(0, 0, self.width(), 18), Qt.AlignLeft | Qt.AlignVCenter, text)
+
+    @staticmethod
+    def _text(p, x, baseline, text, font, color):
+        """Text centred on ``x``, with a rim in the page's colour to stay readable over dots and lines."""
+        path = QPainterPath()
+        path.addText(x - QFontMetricsF(font).horizontalAdvance(text) / 2, baseline, font, text)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(theme.BG), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPath(path)
+        p.fillPath(path, QColor(color))
+
+    @staticmethod
+    def _dot(p, point, radius, color):
+        """A dot with a rim in the page's colour, so it stands clear of lines and other dots."""
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.BG))
+        p.drawEllipse(point, radius + 2, radius + 2)
+        p.setBrush(QColor(color))
+        p.drawEllipse(point, radius, radius)
+
+    def _paint_lineups(self, p):
+        shown = self.shown_lineups()
+        hidden = len(self.lineups) - len(shown)
+        self._title(p, (f"Average of your last {len(shown)} lineups" if hidden else "Average of each lineup")
+                    + ", with every match behind it")
+        column = self.width() / len(shown)
+        bottom = self.height() - 34
+        _, _, y = self._scale([t for l in shown for t in l.totals], self.TOP + 8, bottom - 6)
+        centers = [column * (i + 0.5) for i in range(len(shown))]
+        if self._hover is not None and self._hover < len(shown):
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.SURFACE))
+            p.drawRoundedRect(QRectF(column * self._hover, self.TOP - 2, column, self.height() - self.TOP + 2), 8, 8)
+
+        # Every match, faint: how many there are and how far they spread
+        p.setPen(Qt.NoPen)
+        faint = QColor(theme.FAINT)
+        faint.setAlphaF(0.38)
+        p.setBrush(faint)
+        for l, x in zip(shown, centers):
+            n = len(l.totals)
+            for i, t in enumerate(l.totals):
+                p.drawEllipse(QPointF(x + column * 0.66 * (i / (n - 1) - 0.5 if n > 1 else 0), y(t)), 2.4, 2.4)
+
+        points = [QPointF(x, y(l.mean)) for l, x in zip(shown, centers)]
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(theme.TEXT), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline(QPolygonF(points))
+        small = body_font(9)
+        fm = QFontMetricsF(small)
+        for l, point in zip(shown, points):
+            now = l.id == self.active
+            self._dot(p, point, 6 if now else 4.5, theme.ACCENT if now else theme.TEXT)
+            self._text(p, point.x(), point.y() - 13, fmt_k(l.mean), display_font(12.5 if now else 11),
+                       theme.TEXT if now else theme.MUTED)
+            p.setFont(small)
+            p.setPen(QColor(theme.TEXT if now else theme.FAINT))
+            for i, line in enumerate(name_lines(l.name, fm, column - 6)):
+                p.drawText(QRectF(point.x() - column / 2, bottom + 4 + 14 * i, column, 14), Qt.AlignCenter, line)
+
+    def _paint_matches(self, p):
+        self._title(p, "Every match, above or below the average")
+        top, bottom = self.TOP + 18, self.height() - 38
+        lo, hi, y = self._scale([*self.totals, self.average], top, bottom)
+        right = self.width() - self.END
+        small = body_font(9)
+
+        # The scale
+        p.setFont(small)
+        for v in ticks(lo, hi):
+            p.setPen(QPen(QColor(theme.SURFACE_2), 1))
+            p.drawLine(QPointF(self.AXIS - 6, y(v)), QPointF(right, y(v)))
+            p.setPen(QColor(theme.FAINT))
+            text = f"{v / 1e6:.2f}M" if hi >= 1e6 else f"{v / 1e3:,.0f}k"
+            p.drawText(QRectF(0, y(v) - 9, self.AXIS - 12, 18), Qt.AlignRight | Qt.AlignVCenter, text)
+
+        base = y(self.average)
+        below = theme.dim(theme.TEXT, 0.62)
+        width = 2.5 if len(self.totals) <= 80 else 1.5
+        points = [QPointF(self._match_x(i), y(t)) for i, t in enumerate(self.totals)]
+        for i, (t, point) in enumerate(zip(self.totals, points)):
+            color = theme.ACCENT if i == self._hover else theme.TEXT if t >= self.average else below
+            p.setPen(QPen(QColor(color), width, Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(QPointF(point.x(), base), point)
+        p.setPen(QPen(QColor(theme.ACCENT), 2))
+        p.drawLine(QPointF(self.AXIS - 6, base), QPointF(right, base))
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(QRectF(right + 6, base - 9, self.END - 6, 18), Qt.AlignLeft | Qt.AlignVCenter, "average")
+        for i, (t, point) in enumerate(zip(self.totals, points)):
+            color = theme.ACCENT if i == self._hover else theme.TEXT if t >= self.average else below
+            self._dot(p, point, 4 if len(self.totals) <= 80 else 2.5, color)
+
+        if len(self.totals) > 1:
+            font = display_font(11)
+            fm = QFontMetricsF(font)
+            for pick, name, dy in ((max, "Best", -10), (min, "Worst", 19)):
+                i = self.totals.index(pick(self.totals))
+                text = f"{name} {fmt_k(self.totals[i])}"
+                half = fm.horizontalAdvance(text) / 2
+                x = max(half, min(self.width() - half, points[i].x()))
+                self._text(p, x, points[i].y() + dy, text, font, theme.TEXT)
+
+        # Each day, under its first match
+        p.setFont(small)
+        p.setPen(QColor(theme.FAINT))
+        fm = QFontMetricsF(small)
+        free = 0.0
+        for i, day in enumerate(self.dates):
+            if i and day.date() == self.dates[i - 1].date():
+                continue
+            text = f"{day:%b %d}"
+            x = self._match_x(i) - 6
+            if x >= free:
+                p.drawText(QRectF(x, self.height() - 16, 80, 16), Qt.AlignLeft | Qt.AlignVCenter, text)
+                free = x + fm.horizontalAdvance(text) + 14
 
 
 class HistoryChart(QWidget):
