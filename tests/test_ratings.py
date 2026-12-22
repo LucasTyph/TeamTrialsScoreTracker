@@ -5,7 +5,7 @@ import pytest
 
 from score_tracker.analysis import analyze
 from score_tracker.config import Settings, load_settings, save_settings
-from score_tracker.lineups import Build, Roster, apply_lineup, load_roster, migrate_from_settings, save_roster
+from score_tracker.lineups import Build, Roster, apply_lineup, load_roster, migrate_from_settings, roster_from_dict, roster_to_dict, save_roster
 from score_tracker.ratings import (
     base_score,
     bonus,
@@ -79,10 +79,7 @@ def test_lineup_rating_fills_unrated_with_the_average():
     for name, rating in (("A", 20000), ("B", 22000), ("C", None)):
         l.slots["Sprint"].append(r.new_build(name, rating=rating).id)
     lr = lineup_rating(r, l, 0.02)
-    assert lr.mean_eff == 21000 and lr.computed == 63000 and lr.rated == 2
-    assert lr.rating == 63000
-    l.displayed_rating = 330000
-    assert lineup_rating(r, l, 0.02).rating == 330000
+    assert lr.mean_eff == 21000 and lr.rating == 63000 and lr.rated == 2
 
 
 def test_diff_and_matches_needed():
@@ -113,12 +110,14 @@ def test_roster_round_trip(settings):
     assert v2.label == "v2" and v2.rating == 21000 and v2.id != b.id
     new = roster.new_lineup("Second", source=roster.active_lineup)
     new.slots["Sprint"][0] = v2.id
-    new.displayed_rating = 330000
     save_roster(roster, settings)
     loaded = load_roster(settings)
     assert loaded.builds == roster.builds
     assert [l.name for l in loaded.lineups] == ["Original", "Second"]
-    assert loaded.lineup(new.id).displayed_rating == 330000
+    # Files from when a displayed team rating could be entered still load
+    old = roster_to_dict(roster)
+    old["lineups"][0]["displayed_rating"] = 330000
+    assert roster_from_dict(old).lineups == roster.lineups
 
 
 def test_settings_follow_the_active_lineup(settings):

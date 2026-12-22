@@ -6,7 +6,7 @@ page, and the rest waits in the closed sections at the bottom.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QComboBox,
@@ -28,7 +28,7 @@ from ..profiles import Profile, profiles, strongest, weakest
 from ..ratings import compare_lineups
 from . import theme
 from .charts import HistoryChart, TrackWidget, draw_star
-from .formats import fmt_int, signed, signed_pct, when
+from .formats import fmt_int, fmt_k, signed, signed_pct, when
 from .widgets import Disclosure, StatTile, clear_layout, label, row
 
 
@@ -48,14 +48,24 @@ def _table(columns, numbers=()) -> QTableWidget:
     return table
 
 
-class RacerButton(QPushButton):
-    """One line of Top performers or Replace first: place, name and what kind of racer they are."""
+# The numbers beside each racer in the short lists: heading, attribute of the profile, tooltip
+PICK_NUMBERS = (
+    ("Value", "value", "Average score plus what their rating adds to the team. The lists go by this."),
+    ("Rating", "rating", "Rating from the Roster page"),
+    ("Average", "mean", "Average score"),
+)
+PICK_WIDTH = 58  # of each number
 
-    def __init__(self, place, p: Profile):
+
+class RacerButton(QPushButton):
+    """One line of Top performers or Replace first: place, name, what kind of racer they are and their numbers."""
+
+    def __init__(self, place, p: Profile, numbers):
         super().__init__()
         self.setObjectName("racer")
         self.setCursor(Qt.PointingHandCursor)
-        self.setAccessibleName(f"{place}. {p.name}, {p.archetype}")
+        values = [(heading, fmt_k(getattr(p, key))) for heading, key, _ in numbers]
+        self.setAccessibleName(f"{place}. {p.name}, {p.archetype}, " + ", ".join(f"{h} {v}" for h, v in values))
         self.setToolTip("\n".join(text for text, _ in p.reasons[:3]))
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 0, 12, 0)
@@ -65,24 +75,33 @@ class RacerButton(QPushButton):
         bib.setFixedSize(28, 28)
         bib.setStyleSheet(f"background: {theme.distance_color(p.team)}; border-radius: 14px; padding: 0;"
                           "font-size: 11pt;")
-        kind = label(p.archetype, "muted")
-        name = label(p.name)
-        name.setMinimumWidth(160)
-        self.ace = p.ace
-        self.name = name
-        for w in (bib, name, kind):
+        lay.addWidget(bib)
+        self.who = QWidget()
+        who = QVBoxLayout(self.who)
+        who.setContentsMargins(0, 0, 0, 0)
+        who.setSpacing(0)
+        self.name = label(p.name)
+        who.addStretch(1)
+        who.addWidget(self.name)
+        who.addWidget(label(p.archetype, "faint"))
+        who.addStretch(1)
+        lay.addWidget(self.who, 1)
+        for i, (_, text) in enumerate(values):
+            number = label(text, None if i == 0 else "muted")  # what the list goes by stands out
+            number.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            number.setFixedWidth(PICK_WIDTH)
+            lay.addWidget(number)
+        for w in self.findChildren(QWidget):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
-            lay.addWidget(w)
-        lay.addStretch(1)
-
+        self.ace = p.ace
 
     def paintEvent(self, event):
         super().paintEvent(event)
         if self.ace:
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
-            text = self.name.geometry()
-            draw_star(p, text.left() + self.name.fontMetrics().horizontalAdvance(self.name.text()) + 13, text.center().y() + 0.5)
+            x = self.who.x() + self.name.fontMetrics().horizontalAdvance(self.name.text()) + 13
+            draw_star(p, x, self.who.y() + self.name.geometry().center().y() + 0.5)
             p.end()
 
 
@@ -142,6 +161,7 @@ class AnalysisPage(QWidget):
         picks.setContentsMargins(20, 0, 20, 0)
         picks.setSpacing(48)
         self.top_list, self.replace_list = QVBoxLayout(), QVBoxLayout()
+        self.pick_headings = []  # a {number's key: its heading} for each list
         for title, tip, column in (
                 ("Top performers", "The three highest by Value", self.top_list),
                 ("Replace first", "The three lowest by Value", self.replace_list)):
@@ -151,7 +171,19 @@ class AnalysisPage(QWidget):
             head.setContentsMargins(8, 0, 0, 0)
             head.setToolTip(tip + " (average score plus what their rating adds to the team), "
                             "or by average until ratings are entered on the Roster page")
-            side.addWidget(head)
+            heads = QHBoxLayout()
+            heads.setContentsMargins(0, 0, 13, 0)  # over the numbers of the buttons below
+            heads.setSpacing(12)
+            heads.addWidget(head, 1)
+            headings = {}
+            for text, key, number_tip in PICK_NUMBERS:
+                headings[key] = label(text, "statLabel")
+                headings[key].setToolTip(number_tip)
+                headings[key].setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                headings[key].setFixedWidth(PICK_WIDTH)
+                heads.addWidget(headings[key])
+            self.pick_headings.append(headings)
+            side.addLayout(heads)
             column.setSpacing(2)
             side.addLayout(column)
             side.addStretch(1)
@@ -211,6 +243,8 @@ class AnalysisPage(QWidget):
             rt.setColumnStretch(i, 1)
         self.ratings_section.body.addWidget(self.rating_tiles)
         more.addWidget(self.ratings_section)
+        for section in (self.matches_section, self.compare_section, self.ratings_section):
+            section.moved.connect(lambda s=section: self._follow(s))
         lay.addWidget(self.more)
         lay.addStretch(1)
 
@@ -234,6 +268,15 @@ class AnalysisPage(QWidget):
         self._fill_matches(a)
         self._fill_compare(a, match_counts or {})
         self._fill_ratings(a)
+
+    def _follow(self, section):
+        """Scroll along with a section that opens past the bottom, as long as its title stays in view."""
+        self.scroll.widget().layout().activate()
+        top = section.mapTo(self.scroll.widget(), QPoint(0, 0)).y()
+        bar = self.scroll.verticalScrollBar()
+        wanted = min(top, top + section.height() - self.scroll.viewport().height())
+        if wanted > bar.value():
+            bar.setValue(wanted)
 
     def _fill_hero(self, a: Analysis):
         o = a.overview
@@ -261,10 +304,14 @@ class AnalysisPage(QWidget):
         self.picks.setVisible(len(items) >= 4)
         if len(items) < 4:
             return
+        numbers = [n for n in PICK_NUMBERS if any(getattr(p, n[1]) is not None for p in items)]
+        for headings in self.pick_headings:
+            for _, key, _ in PICK_NUMBERS:
+                headings[key].setVisible(key in [n[1] for n in numbers])
         for column, chosen in ((self.top_list, strongest(items)), (self.replace_list, weakest(items))):
             clear_layout(column)
             for place, p in enumerate(chosen, start=1):
-                button = RacerButton(place, p)
+                button = RacerButton(place, p, numbers)
                 button.clicked.connect(lambda _=False, p=p: self.racer_opened.emit(p.name, p.team))
                 column.addWidget(button)
 
@@ -277,8 +324,8 @@ class AnalysisPage(QWidget):
         name = f"“{ref.lineup.name}”"
         if ref.rating is None:
             self.ratings_note.setText(
-                f"Enter your racers' ratings (or the game's displayed team rating) for {name} on the Roster "
-                "page to see how much rating is worth and who to replace first.")
+                f"Enter your racers' ratings for {name} on the Roster page to see how much rating is worth "
+                "and who to replace first.")
         elif ra.match_total is None:
             self.ratings_note.setText(f"No complete match of {name} yet: capture one to see the value of rating.")
         else:
@@ -291,13 +338,7 @@ class AnalysisPage(QWidget):
         self.rating_tiles.setVisible(ref.rating is not None)
         if ref.rating is None:
             return
-        if ref.displayed:
-            detail = "Displayed in the game"
-            if ref.computed:
-                detail += f", computed {ref.computed:,.0f}"
-        else:
-            detail = f"Sum of effective ratings, {ref.rated}/{ref.members} rated"
-        self.t_rating.set(f"{ref.rating:,.0f}", detail)
+        self.t_rating.set(f"{ref.rating:,.0f}", f"Sum of effective ratings, {ref.rated}/{ref.members} rated")
         self.t_bonus.set(f"+{ra.bonus:.0%}" if ra.bonus is not None else "—", f"{ra.per_1k:.2f}% per 1k (estimate)")
         if ra.marginal is not None:
             self.t_marginal.set(f"+{ra.marginal_per_1k:,.0f}", "Match points, spread over all 15")

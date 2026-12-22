@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ctypes
+import sys
+
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QEasingCurve, QPointF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -16,6 +19,8 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme
+
+MAX_HEIGHT = 16777215  # Qt's QWIDGETSIZE_MAX, "no limit"
 
 
 def label(text="", name=None, wrap=False) -> QLabel:
@@ -67,35 +72,112 @@ class StatTile(QFrame):
         self.detail.setVisible(bool(detail))
 
 
-class Disclosure(QWidget):
-    """A titled section that stays closed until you click its title."""
+def animations_on() -> bool:
+    """Whether Windows is set to show animations (Settings > Accessibility > Visual effects)."""
+    if sys.platform != "win32":
+        return True
+    on = ctypes.c_int(1)
+    ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)  # SPI_GETCLIENTAREAANIMATION
+    return bool(on.value)
 
-    opened = Signal()
+
+class DisclosureButton(QPushButton):
+    """A section's title, with an arrow that turns from closed (0) to open (1)."""
+
+    def __init__(self, title):
+        super().__init__(title)
+        self.setObjectName("disclosure")
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.turn = 0.0
+
+    def set_turn(self, turn):
+        self.turn = turn
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = theme.ACCENT if self.underMouse() or self.hasFocus() else theme.MUTED
+        p.setPen(QPen(QColor(color), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.translate(12, self.height() / 2 + 0.5)
+        p.rotate(90 * self.turn)
+        p.drawPolyline(QPolygonF([QPointF(-2.5, -5), QPointF(2.5, 0), QPointF(-2.5, 5)]))
+        p.end()
+
+
+class Disclosure(QWidget):
+    """A titled section that stays closed until you click its title, then slides open."""
+
+    moved = Signal()  # its height changed while opening
 
     def __init__(self, title):
         super().__init__()
-        self.title = title
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.button = QPushButton()
-        self.button.setObjectName("disclosure")
-        self.button.setCheckable(True)
-        self.button.setCursor(Qt.PointingHandCursor)
+        self.button = DisclosureButton(title)
         self.button.toggled.connect(self._toggled)
         lay.addWidget(self.button)
+        # The content keeps its full height while the clip around it grows or shrinks
+        self.clip = QWidget()
+        clip = QVBoxLayout(self.clip)
+        clip.setContentsMargins(0, 0, 0, 0)
         self.content = QWidget()
         self.body = QVBoxLayout(self.content)
         self.body.setContentsMargins(4, 6, 4, 20)
         self.body.setSpacing(12)
-        lay.addWidget(self.content)
-        self._toggled(False)
+        clip.addWidget(self.content)
+        lay.addWidget(self.clip)
+        self.clip.hide()
+        self._full = 0
+        self.animation = QVariantAnimation(self)
+        self.animation.setEasingCurve(QEasingCurve.InOutCubic)
+        self.animation.valueChanged.connect(self._step)
+        self.animation.finished.connect(self._settle)
+
+    def _full_height(self) -> int:
+        self.content.ensurePolished()
+        self.body.activate()
+        if self.body.hasHeightForWidth():
+            return self.body.totalHeightForWidth(self.width())
+        return self.body.totalSizeHint().height()
 
     def _toggled(self, on):
-        self.button.setText(f"{'▾' if on else '▸'}  {self.title}")
-        self.content.setVisible(on)
+        self.animation.stop()
+        start = self.clip.height() if self.clip.isVisible() else 0  # may be halfway already
+        if not self.isVisible() or not animations_on():
+            self._settle()
+            return
+        self._full = max(self._full_height(), 1)
+        self.content.setFixedHeight(self._full)
+        self.clip.setFixedHeight(start)
+        self.clip.show()
+        self.animation.blockSignals(True)  # a new range would report a value from the last run
+        self.animation.setCurrentTime(0)
+        self.animation.setStartValue(float(start))
+        self.animation.setEndValue(float(self._full if on else 0))
+        self.animation.setDuration(220 + min(self._full, 900) // 8)  # a little longer for a long way
+        self.animation.blockSignals(False)
+        self.animation.start()
+
+    def _step(self, height):
+        self.clip.setFixedHeight(round(height))
+        self.button.set_turn(min(height / self._full, 1.0))
+        if self.button.isChecked():
+            self.moved.emit()
+
+    def _settle(self):
+        """Fully open or closed: let the content take its own height again."""
+        on = self.button.isChecked()
+        self.clip.setVisible(on)
+        for w in (self.clip, self.content):
+            w.setMinimumHeight(0)
+            w.setMaximumHeight(MAX_HEIGHT)
+        self.button.set_turn(float(on))
         if on:
-            self.opened.emit()
+            self.moved.emit()
 
 
 class Pills(QWidget):

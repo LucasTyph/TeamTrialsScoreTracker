@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -86,6 +86,22 @@ class Row:
     ace: bool
 
 
+def _dot(color, filled) -> QIcon:
+    """The mark before a name: a dot for an active racer, a ring for the others."""
+    pixmap = QPixmap(24, 24)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen if filled else QPen(QColor(color), 1.5))
+    p.setBrush(QColor(color) if filled else Qt.NoBrush)
+    p.drawEllipse(QRectF(1.5, 1.5, 9, 9) if filled else QRectF(2, 2, 8, 8))
+    p.end()
+    icon = QIcon(pixmap)
+    icon.addPixmap(pixmap, QIcon.Selected)  # not tinted on the selected row
+    return icon
+
+
 class Table(QTableWidget):
     resized = Signal()
 
@@ -140,6 +156,8 @@ class RangeDelegate(QStyledItemDelegate):
 
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
+        if self.page.is_dimmed(c):
+            painter.setOpacity(0.5)
         y = r.center().y()
         if self.page.field is not None:
             painter.setPen(QPen(QColor(theme.FAINT), 1))
@@ -162,6 +180,7 @@ class CharactersPage(QWidget):
         self._rows: list[Row] = []
         self._shown: list[Row] = []  # filtered and sorted, as in the table
         self._active: set[str] = set()
+        self._marked = False  # whether the rows say who's active
         self._selected: str | None = None
         self._show: str | None = None  # ACTIVE, a team or "" (all). None: decide from the lineup
         self._narrow = False
@@ -213,6 +232,7 @@ class CharactersPage(QWidget):
         head.addWidget(self.view_tabs)
         head.addStretch(1)
         self.count = label("", "faint")
+        self.count.setTextFormat(Qt.RichText)
         head.addWidget(self.count)
         left.addLayout(head)
 
@@ -225,6 +245,7 @@ class CharactersPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setShowGrid(False)
+        self.table.setIconSize(QSize(12, 12))
         self.table.setWordWrap(False)
         self.table.setTabKeyNavigation(False)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -270,6 +291,8 @@ class CharactersPage(QWidget):
         d.addLayout(top)
         self.d_type = label("", "archetype")
         d.addWidget(self.d_type)
+        self.d_inactive = label("", "faint", wrap=True)
+        d.addWidget(self.d_inactive)
         d.addSpacing(6)
         self.d_chart = HistoryChart(150)
         d.addWidget(self.d_chart)
@@ -397,8 +420,10 @@ class CharactersPage(QWidget):
             return
         show, text = self.showing, self.search.text().strip().lower()
         rows = [r for r in self._rows
-                if (r.stats.name in self._active if show == ACTIVE else show in ("", r.stats.team))
-                and text in r.stats.name.lower()]
+                if (r.stats.name in self._active if show == ACTIVE else show in ("", r.stats.team))]
+        # Tell them apart when the choice has more than the active ones
+        self._marked = bool(self._active) and any(r.stats.name not in self._active for r in rows)
+        rows = [r for r in rows if text in r.stats.name.lower()]
         columns = [c for c in VIEWS[self._view] if c not in self._hidden]
         if self._narrow:
             columns.remove("team")  # the names take the team's colour instead
@@ -428,10 +453,21 @@ class CharactersPage(QWidget):
                 cell = QTableWidgetItem(row.texts[col])
                 cell.setTextAlignment(align)
                 cell.setToolTip(row.tips.get(col, ""))
+                dimmed = self.is_dimmed(row.stats)
                 if col == "team" or (col == "name" and self._narrow):
-                    cell.setForeground(QColor(theme.distance_color(row.stats.team)))
-                elif col not in ("name", key):
-                    cell.setForeground(QColor(theme.MUTED))  # the sorted column stands out
+                    color = theme.distance_color(row.stats.team)
+                elif col in ("name", key):
+                    color = theme.TEXT  # the sorted column stands out
+                else:
+                    color = theme.MUTED
+                if dimmed:  # team colours start out darker, so they fade less to stay readable
+                    color = theme.dim(color, 0.65 if color in (theme.TEXT, theme.MUTED) else 0.76)
+                cell.setForeground(QColor(color))
+                if col == "name" and self._marked:
+                    cell.setIcon(_dot(theme.FAINT, False) if dimmed else
+                                 _dot(theme.distance_color(row.stats.team), True))
+                    if dimmed:
+                        cell.setToolTip(self._why_inactive(row.stats))
                 t.setItem(r, i, cell)
         self._columns = columns
         hh = t.horizontalHeader()
@@ -440,7 +476,10 @@ class CharactersPage(QWidget):
         t.blockSignals(False)
 
         n = len(self._shown)
-        self.count.setText(f"{n} character{'s' if n != 1 else ''}")
+        active = sum(r.stats.name in self._active for r in self._shown)
+        self.count.setText(f"<span style='color:{theme.TEXT}'>●&nbsp;{active}&nbsp;active</span>"
+                           f"&nbsp;&nbsp;&nbsp;○&nbsp;{n - active}&nbsp;not&nbsp;active" if self._marked else
+                           f"{n} character{'s' if n != 1 else ''}")
         self.none.setVisible(not n)
         self.none.setText(f"No character here matches “{self.search.text().strip()}”."
                           + (" Try All." if show and any(text in r.stats.name.lower() for r in self._rows) else ""))
@@ -471,6 +510,15 @@ class CharactersPage(QWidget):
 
     def stats_at(self, row) -> CharacterStats | None:
         return self._shown[row].stats if 0 <= row < len(self._shown) else None
+
+    def is_dimmed(self, c: CharacterStats) -> bool:
+        """Whether a row steps back because the racer isn't in the active lineup."""
+        return self._marked and c.name not in self._active
+
+    def _why_inactive(self, c: CharacterStats) -> str:
+        now = next((r.stats.name for r in self._rows
+                    if r.stats.name in self._active and r.stats.character == c.character), None)
+        return f"Not active: your lineup has {now}" if now else "Not in your active lineup"
 
     # --- events ---------------------------------------------------------------------
 
@@ -549,6 +597,8 @@ class CharactersPage(QWidget):
         self.d_badge.addWidget(distance_badge(c.team), 0, Qt.AlignVCenter)
         self.d_type.setText(p.archetype if p else "")
         self.d_type.setVisible(bool(p and p.archetype))
+        self.d_inactive.setVisible(self.is_dimmed(c))
+        self.d_inactive.setText(self._why_inactive(c) if self.is_dimmed(c) else "")
         self.d_chart.set_data([h[2] for h in c.history], [h[1] for h in c.history], s.mean,
                               theme.distance_color(c.team))
 

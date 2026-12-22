@@ -51,6 +51,12 @@ def ground(distance) -> tuple[str, str]:
     return SOIL if distance == "Dirt" else TURF
 
 
+def dim(hex_color, keep=0.65) -> str:
+    """A colour faded into the page's background."""
+    pairs = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (hex_color, BG)]
+    return "#" + "".join(f"{round(a * keep + b * (1 - keep)):02X}" for a, b in zip(*pairs))
+
+
 def rgba(hex_color, alpha) -> str:
     """CSS rgba() for a #rrggbb colour (Qt reads #rrggbbaa as #aarrggbb)."""
     h = hex_color.lstrip("#")
@@ -147,7 +153,7 @@ QPushButton#viewTab:hover {{ background: transparent; color: {TEXT}; }}
 QPushButton#viewTab:checked {{ color: {TEXT}; border-bottom-color: {ACCENT}; }}
 QPushButton#viewTab:focus {{ color: {ACCENT}; }}
 QPushButton#disclosure {{
-    text-align: left; padding: 0 4px; min-height: 44px; border: none; border-top: 1px solid {BORDER};
+    text-align: left; padding: 0 4px 0 28px; min-height: 44px; border: none; border-top: 1px solid {BORDER};
     border-radius: 0; font-family: {DISPLAY_FONT}; font-size: 13pt;
 }}
 QPushButton#disclosure:hover {{ color: {ACCENT}; background: transparent; }}

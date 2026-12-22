@@ -1,5 +1,7 @@
 """The Analysis and Characters pages: what they show, sort, filter and open."""
 
+import time
+
 import pandas as pd
 import pytest
 
@@ -7,11 +9,15 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from score_tracker.analysis import analyze  # noqa: E402
 from score_tracker.config import DISTANCES, Settings  # noqa: E402
+from score_tracker.gui import theme  # noqa: E402
 from score_tracker.gui.app import ANALYSIS, CHARACTERS, MATCH, ROSTER, MainWindow, _make_app  # noqa: E402
+from score_tracker.gui.formats import fmt_k  # noqa: E402
 from score_tracker.lineups import Roster  # noqa: E402
+from score_tracker.profiles import profiles, strongest  # noqa: E402
 
 NAMES = [f"C{i:02}" for i in range(15)]
 
@@ -207,3 +213,97 @@ def test_the_top_bar_shows_the_lineup_the_page_is_about(window):
         window.show_page(page)
         seen[page] = (window.match_page.lineup_tool.isVisibleTo(window), window.filter_box.isVisibleTo(window))
     assert seen == {MATCH: (True, False), ANALYSIS: (False, True), CHARACTERS: (False, True), ROSTER: (False, False)}
+
+
+def _wait(condition, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not condition():
+        QCoreApplication.processEvents()
+        time.sleep(0.002)
+    return condition()
+
+
+def test_short_lists_show_value_rating_and_average(window):
+    page = window.analysis_page
+    window.load()
+    first = page.top_list.itemAt(0).widget()
+    p = strongest(profiles(page._analysis))[0]
+    texts = [w.text() for w in first.findChildren(QLabel)]
+    assert texts[-3:] == [fmt_k(p.value), fmt_k(p.rating), fmt_k(p.mean)]
+    assert all(h.isVisibleTo(page) for h in page.pick_headings[0].values())
+    for b in window.roster_data.builds.values():
+        b.rating = None
+    window.load()  # nothing but the average to show
+    assert [w.text() for w in page.top_list.itemAt(0).widget().findChildren(QLabel)][-1].endswith("k")
+    assert [k for k, h in page.pick_headings[0].items() if h.isVisibleTo(page)] == ["mean"]
+
+
+def test_sections_slide_open_and_shut(window, monkeypatch):
+    monkeypatch.setattr("score_tracker.gui.widgets.animations_on", lambda: True)
+    window.load()
+    window.show_page(ANALYSIS)
+    window.show()
+    section = window.analysis_page.matches_section
+    for on in (True, False, True):  # the later runs start from where the last one ended
+        heights = []
+        section.animation.valueChanged.connect(heights.append)
+        section.button.click()
+        assert _wait(lambda: section.animation.state() == section.animation.State.Stopped)
+        section.animation.valueChanged.disconnect(heights.append)
+        assert len(heights) > 3 and heights == sorted(heights, reverse=not on)
+        assert section.clip.isVisible() == on and section.button.turn == float(on)
+    assert section.clip.maximumHeight() > 100_000  # free to follow its content again
+    section.button.click()
+    assert _wait(lambda: 0 < section.clip.height() < section._full)
+    section.button.click()  # changed their mind halfway
+    assert _wait(lambda: section.animation.state() == section.animation.State.Stopped)
+    assert section.clip.isVisible() and section.button.turn == 1.0
+
+
+def test_sections_open_at_once_when_windows_animations_are_off(window, monkeypatch):
+    monkeypatch.setattr("score_tracker.gui.widgets.animations_on", lambda: False)
+    window.load()
+    window.show_page(ANALYSIS)
+    window.show()
+    section = window.analysis_page.matches_section
+    section.button.click()
+    assert section.clip.isVisible() and section.animation.state() == section.animation.State.Stopped
+
+
+def test_inactive_characters_are_marked_when_both_are_listed(window):
+    page = window.characters_page
+    window.load()
+    assert not page._marked and page.table.item(0, 0).icon().isNull()  # only active ones
+    page._set_show("")
+    assert page._marked and {n for n in names(page) if page.is_dimmed(page.stats_at(names(page).index(n)))} == \
+        {"C00 (v1)", "C14"}
+    old, new = (page.table.item(names(page).index(n), 0) for n in ("C00 (v1)", "C00 (v2)"))
+    assert old.foreground().color() != new.foreground().color() and not old.icon().isNull()
+    assert old.toolTip() == "Not active: your lineup has C00 (v2)"
+    assert "15&nbsp;active" in page.count.text() and "2&nbsp;not" in page.count.text()
+    page._set_show("Mile")  # nobody left that team
+    assert not page._marked
+    page.show_racer("C14")
+    assert page.d_inactive.text() == "Not in your active lineup"
+
+
+def test_faded_colours_stay_between_the_colour_and_the_page():
+    assert theme.dim("#FFFFFF", 1.0) == "#FFFFFF" and theme.dim("#FFFFFF", 0.0) == theme.BG
+    assert theme.dim(theme.TEXT) not in (theme.TEXT, theme.BG)
+
+
+def test_roster_adds_up_the_team_rating_and_keeps_names_from_the_settings_file(window, tmp_path):
+    page, roster = window.roster_page, window.roster_data
+    teams = roster.teams(roster.active_lineup)
+    settings = Settings(roster=(*teams, "Benched"), teams=teams, data_dir=tmp_path)
+    page.load(settings, roster)
+    rated = [b.rating for _, b in roster.members(roster.active_lineup) if b.rating]
+    total = sum(rated) * 15 / 14  # New has no rating, so counts as the average
+    assert page.total.text() == f"{total:,.0f}" and page.total_note.text().startswith("14 of 15 rated")
+    page.slots["Dirt"][2].rating.setText("20000")
+    assert page.total.text() == f"{sum(rated) + 20000:,.0f}" and page.total_note.text() == ""
+    saved = page._collect()[1]
+    assert "Benched" in saved.roster
+    page.apply_detected([("Extra Racer", "Dirt")])  # that team is full
+    assert "Couldn't place: Extra Racer" in page.status.text()
+    assert "Extra Racer" not in page._collect()[1].roster

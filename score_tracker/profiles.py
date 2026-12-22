@@ -51,7 +51,8 @@ class Profile:
     rank_cv: int  # 1 = steadiest
     vs_team: float | None  # vs their team's per-member average
     value: float | None = None
-    eff: float | None = None
+    rating: float | None = None  # as entered
+    eff: float | None = None  # with the S bonuses
     rating_gap: float | None = None  # effective rating − lineup average
     rating_worth: float | None = None  # what that gap is worth per match
     ace: bool = False
@@ -141,7 +142,7 @@ def profiles(a: Analysis, names=None) -> list[Profile]:
         )
         slot = slot_of(c) if ra else None
         if slot is not None:
-            p.eff = slot.eff
+            p.rating, p.eff = slot.build.rating, slot.eff
             if ra.marginal is not None:
                 p.value = slot.value
                 p.ace, p.ace_points = slot.ace, slot.ace_points

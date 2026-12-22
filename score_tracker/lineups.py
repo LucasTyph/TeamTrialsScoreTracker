@@ -70,7 +70,6 @@ class Lineup:
     slots: dict = field(default_factory=lambda: {d: [] for d in DISTANCES})  # distance -> [build ids]
     created: str = field(default_factory=_now)
     notes: str = ""
-    displayed_rating: int | None = None  # the game's displayed team rating, if entered
     aces: list = field(default_factory=list)  # build ids of the aces, at most one per team
 
     def build_ids(self) -> list[str]:
@@ -154,7 +153,6 @@ class Roster:
     def new_lineup(self, name, source: Lineup | None = None) -> Lineup:
         slots = copy.deepcopy(source.slots) if source else {d: [] for d in DISTANCES}
         lineup = Lineup(id=self._next_id("l", [l.id for l in self.lineups]), name=name, slots=slots,
-                        displayed_rating=source.displayed_rating if source else None,
                         aces=list(source.aces) if source else [])
         self.lineups.append(lineup)
         return lineup
@@ -199,10 +197,8 @@ def _build_from(d: dict) -> Build:
 def _lineup_from(d: dict) -> Lineup:
     raw = d.get("slots") or {}
     slots = {dist: [str(b) for b in raw.get(dist, [])][:TEAM_SIZE] for dist in DISTANCES}
-    shown = d.get("displayed_rating")
     return Lineup(id=str(d["id"]), name=str(d.get("name") or d["id"]), slots=slots,
                   created=str(d.get("created") or _now()), notes=str(d.get("notes") or ""),
-                  displayed_rating=int(shown) if shown not in (None, "") else None,
                   aces=[str(b) for b in d.get("aces") or []])
 
 

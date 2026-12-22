@@ -275,17 +275,13 @@ class RosterPage(QWidget):
 
         rating_row = QHBoxLayout()
         rating_row.setSpacing(10)
-        rating_row.addWidget(label("Displayed team rating", "muted"))
-        self.displayed = QLineEdit()
-        self.displayed.setPlaceholderText("optional, e.g. 330000")
-        self.displayed.setValidator(QIntValidator(0, 99_999_999))
-        self.displayed.setFixedWidth(170)
-        self.displayed.setToolTip("The team rating the game shows. Used for the rating bonus when entered; "
-                                  "otherwise the sum of effective ratings is used.")
-        self.displayed.textChanged.connect(lambda _: (self.mark_dirty(), self.update_totals()))
-        rating_row.addWidget(self.displayed)
-        self.totals = label("", "faint", wrap=True)
-        rating_row.addWidget(self.totals, 1)
+        rating_row.addWidget(label("Team rating", "muted"), 0, Qt.AlignBaseline)
+        self.total = label("", "statValue")
+        self.total.setToolTip("The sum of all 15 effective ratings (+2% for each S aptitude)")
+        rating_row.addWidget(self.total, 0, Qt.AlignBaseline)
+        self.total_note = label("", "faint")
+        rating_row.addWidget(self.total_note, 0, Qt.AlignBaseline)
+        rating_row.addStretch(1)
         lay.addLayout(rating_row)
 
         # Teams: a lane each, on turf or soil
@@ -337,17 +333,13 @@ class RosterPage(QWidget):
         form.setLabelAlignment(Qt.AlignLeft)
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(10)
-        self.unassigned = QLineEdit()
-        self.unassigned.setPlaceholderText("Comma-separated names")
-        self.unassigned.setToolTip("Racers not on a team, kept for old matches")
         self.hotkey = QLineEdit()
         self.hotkey.setPlaceholderText("ctrl+alt+s")
         self.hotkey.setToolTip("Works from anywhere, and captures the game even behind other windows")
         self.process = QLineEdit()
-        for field in (self.unassigned, self.hotkey, self.process):
+        for field in (self.hotkey, self.process):
             field.setFixedWidth(320)
-        for text, field in (("Not on a team", self.unassigned), ("Capture hotkey", self.hotkey),
-                            ("Game process", self.process)):
+        for text, field in (("Capture hotkey", self.hotkey), ("Game process", self.process)):
             caption = label(text)
             caption.setMinimumHeight(field.sizeHint().height())
             form.addRow(caption, field)
@@ -378,7 +370,6 @@ class RosterPage(QWidget):
                 slot.name.setCompleter(completer)
         keep = viewed or (self.viewed if self.roster.lineup(self.viewed) else None)
         self.viewed = keep or (self.roster.active_lineup.id if self.roster.active_lineup else "")
-        self.unassigned.setText(", ".join(n for n in settings.roster if n not in settings.teams))
         self.hotkey.setText(settings.capture_hotkey)
         self.process.setText(settings.game_process)
         self.status.setText("")
@@ -410,7 +401,6 @@ class RosterPage(QWidget):
                         slot.name.setText("")
                     slot.show_build(build)
                     slot.ace.setChecked(build is not None and build.id in lineup.aces)
-            self.displayed.setText(str(lineup.displayed_rating) if lineup and lineup.displayed_rating else "")
         finally:
             self.loading -= 1
         is_active = lineup is not None and lineup.id == self.roster.active
@@ -431,21 +421,18 @@ class RosterPage(QWidget):
                     b.id = f"p{len(preview.builds)}"
                     preview.builds[b.id] = b
                     lineup.slots[d].append(b.id)
-        text = self.displayed.text().strip()
-        lineup.displayed_rating = int(text) if text else None
         lr = lineup_rating(preview, lineup, self.s_bonus)
         for d in DISTANCES:
             eff = lr.team_eff.get(d)
-            self.team_labels[d].setText(f"Team rating {eff:,.0f}" if eff else "")
-        if lr.computed is None:
-            computed = "No ratings entered yet"
+            self.team_labels[d].setText(f"Rating {eff:,.0f}" if eff else "")
+        self.total.setText("—" if lr.rating is None else f"{lr.rating:,.0f}")
+        if lr.rating is None:
+            note = "No ratings entered yet"
+        elif lr.rated < lr.members:
+            note = f"{lr.rated} of {lr.members} rated, the rest count as the average"
         else:
-            computed = f"Computed total {lr.computed:,.0f} ({lr.rated}/{lr.members} rated"
-            computed += "; the rest count as the average)" if lr.rated < lr.members else ")"
-        if lr.displayed and lr.computed:
-            diff = lr.displayed - lr.computed
-            computed += f" · displayed is {'+' if diff >= 0 else '−'}{abs(diff):,.0f} vs computed"
-        self.totals.setText(computed)
+            note = ""
+        self.total_note.setText(note)
 
     # --- lineup actions ------------------------------------------------------------
 
@@ -487,7 +474,6 @@ class RosterPage(QWidget):
         new = roster.new_lineup(roster.unique_name(name), source=edited)
         if edited is not None and original is not None:
             edited.slots = {d: list(original.slots.get(d, [])) for d in DISTANCES}
-            edited.displayed_rating = original.displayed_rating
             edited.aces = list(original.aces)
         roster.active = new.id
         self.viewed = new.id
@@ -570,8 +556,6 @@ class RosterPage(QWidget):
                 new_slots[d].append(build.id)
                 if slot.ace.isChecked():
                     aces[d] = build
-        unassigned = [n.strip() for n in self.unassigned.text().split(",") if n.strip()]
-        everyone = names + [n for n in unassigned if n not in names]
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             return f"Each racer can only be in one slot: {', '.join(dupes)}"
@@ -581,11 +565,11 @@ class RosterPage(QWidget):
         changed = changed or any(d not in aces or aces[d].character != name for d, name in before.items())
         lineup.slots = new_slots
         lineup.aces = [b.id for b in aces.values()]
-        text = self.displayed.text().strip()
-        lineup.displayed_rating = int(text) if text else None
+        # Names written into settings.toml without a team stay there
+        extra = [n for n in self._settings.roster if n not in self._settings.teams and n not in names]
         hotkey = self.hotkey.text().strip().lower() or "ctrl+alt+s"
         settings = replace(
-            self._settings.with_roster([n for n in everyone if n not in names], {}),
+            self._settings.with_roster(extra, {}),
             capture_hotkey=hotkey,
             game_process=self.process.text().strip() or self._settings.game_process,
         )
@@ -647,10 +631,6 @@ class RosterPage(QWidget):
             target._name_changed()
             known.append(name)
             added += 1
-        # Placed names leave the "not on a team" list; unplaced ones join it
-        placed = {s.name.text().strip() for d in DISTANCES for s in self.slots[d]}
-        current = [n.strip() for n in self.unassigned.text().split(",") if n.strip()]
-        self.unassigned.setText(", ".join(n for n in dict.fromkeys(current + leftovers) if n not in placed))
         self.status.setText(
             f"Filled {added} slot(s) from the game screen."
             + (f" Couldn't place: {', '.join(leftovers)}." if leftovers else "")

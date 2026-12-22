@@ -115,20 +115,11 @@ def what_if(match_total: float, rating: float, per_1k_pct: float, slot_average: 
 @dataclass
 class LineupRating:
     lineup: Lineup
-    computed: float | None  # sum of effective ratings (unrated members count as the average)
+    rating: float | None  # R for the bonus: sum of effective ratings (unrated members count as the average)
     rated: int  # members with a rating
     members: int
     mean_eff: float | None  # average effective rating of rated members
     team_eff: dict = field(default_factory=dict)  # distance -> sum of effective ratings (None if unrated)
-
-    @property
-    def displayed(self) -> int | None:
-        return self.lineup.displayed_rating
-
-    @property
-    def rating(self) -> float | None:
-        """R for the bonus: the displayed team rating if entered, else the computed sum."""
-        return float(self.displayed) if self.displayed else self.computed
 
 
 def lineup_rating(roster: Roster, lineup: Lineup, s_bonus: float) -> LineupRating:
@@ -136,12 +127,12 @@ def lineup_rating(roster: Roster, lineup: Lineup, s_bonus: float) -> LineupRatin
     effs = [effective_rating(b, s_bonus) for _, b in members]
     rated = [e for e in effs if e is not None]
     mean = sum(rated) / len(rated) if rated else None
-    computed = sum(e if e is not None else mean for e in effs) if rated else None
+    total = sum(e if e is not None else mean for e in effs) if rated else None
     team_eff = {}
     for d in DISTANCES:
         team = [effective_rating(b, s_bonus) for dist, b in members if dist == d]
         team_eff[d] = sum(e if e is not None else mean for e in team) if team and mean is not None else None
-    return LineupRating(lineup, computed, len(rated), len(members), mean, team_eff)
+    return LineupRating(lineup, total, len(rated), len(members), mean, team_eff)
 
 
 # --- comparing two samples ----------------------------------------------------------

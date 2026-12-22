@@ -57,18 +57,18 @@ The **Analysis** page is the quick look:
 
 - **Average match total**, beside every complete match in order, with a 10-match rolling average and your best and worst. Hover the average for the median and the spread.
 - **The track.** One lane per team, strongest first. Each racer's bib is their average (in thousands), the bar behind it reaches back to their worst score and the dots ahead reach their best. The striped post is the average racer. Hover a racer for the exact numbers.
-- **Top performers** and **Replace first.** The three strongest and the three weakest racers (by Value once ratings are in, else by average), each with an archetype (*Reliable star*, *Boom or bust*, *Low ceiling*, …).
+- **Top performers** and **Replace first.** The three strongest and the three weakest racers (by Value once ratings are in, else by average), each with their Value, rating, average and an archetype (*Reliable star*, *Boom or bust*, *Low ceiling*, …).
 - **Recent matches**, **Compare lineups** and **Rating bonus** open when you click them. Recent matches has each match's total, its lineup and its difference from your average; delete a bad capture there, or **Move…** it to another lineup.
 
 The **Characters** page has every racer in one table:
 
-- **Filter** by team or to the **Active** ones (your active lineup's 15, in their current version and team), or type part of a name (`Ctrl+F`). All lineups starts on Active.
+- **Filter** by team or to the **Active** ones (your active lineup's 15, in their current version and team), or type part of a name (`Ctrl+F`). All lineups starts on Active. When a table has others too, a dot marks the active ones, and the rest are dimmed with a ring.
 - **Four views** of the table: **Overview** (range, average, Value, matches), **Spread** (median, best, worst, std, CV), **Ranking** (average share of the team's total, average rank in the team and in the match, how often they top the match) and **Rating** (Value, rating, effective rating, base score). Click a heading to sort, best first.
 - **The selected racer**, beside the table: their score history, the 95% range of their average, their difference from the match and team averages, what their rating adds or costs per match, what stands out about them and, for racers who changed teams, their average in each. The arrow keys move through the table.
 
 ### Ratings and lineups
 
-On the **Roster** page each racer has an optional **rating** (the base rating, before S boosts) and their **surface**, **distance** and **racing style** aptitudes (S or A; Dirt teams race Mile). Each S instead of A adds 2% to the rating. You can also enter the game's **displayed team rating**, and tick each team's **Ace**.
+On the **Roster** page each racer has an optional **rating** (the base rating, before S boosts) and their **surface**, **distance** and **racing style** aptitudes (S or A; Dirt teams race Mile). Each S instead of A adds 2% to the rating. Tick each team's **Ace** too. The page adds up the **team rating** for you.
 
 Every score is base points × (1 + bonus), and the bonus grows with your opponents' rating, which matchmaking keeps close to yours (about 0.5 percentage points per 1k of team rating). So a higher-rated racer raises all 15 scores a little, and someone who scores less can still be the better pick. The analysis turns that into:
 
