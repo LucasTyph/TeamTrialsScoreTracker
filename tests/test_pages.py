@@ -18,7 +18,9 @@ from score_tracker.gui.app import ANALYSIS, CHARACTERS, MATCH, ROSTER, MainWindo
 from score_tracker.gui.charts import MatchesChart, body_font, name_lines, ticks  # noqa: E402
 from score_tracker.gui.formats import fmt_k  # noqa: E402
 from score_tracker.lineups import Roster  # noqa: E402
+from score_tracker.pipeline import MatchAccumulator, RowResult  # noqa: E402
 from score_tracker.profiles import profiles, strongest  # noqa: E402
+from score_tracker.session import SavedMatch  # noqa: E402
 
 NAMES = [f"C{i:02}" for i in range(15)]
 
@@ -364,3 +366,61 @@ def test_graph_labels(window):
     assert name_lines("Grand Masters 1.8", fm, wide) == ["Grand", "Masters 1.8"]
     assert name_lines("Grand Masters 1.8", fm, fm.horizontalAdvance("…1.8") + 1) == ["…1.8"]
     assert len(name_lines("Unbreakablyverylongname", fm, 40)) == 1
+
+
+def test_the_post_counts_the_characters_found(window, tmp_path):
+    _, roster, settings = make_data(tmp_path)
+    page, post, names_ = window.match_page, window.match_page.post, list(settings.roster)
+    acc = MatchAccumulator(settings)
+
+    def shown():
+        return post.number.text(), post.of_total.text(), post.state.text(), post.progress.found
+
+    page.refresh(settings, acc, roster=roster)
+    assert shown() == ("0", "of 15", "found", 0) and not post.toolTip()
+    acc.scores.update({n: 70000 + i for i, n in enumerate(names_[:13])})
+    page.refresh(settings, acc, roster=roster)
+    assert shown() == ("13", "of 15", "found", 13)
+    assert post.toolTip() == f"Still to find: {names_[13]}, {names_[14]}"
+    page.refresh(settings, acc, busy=True, roster=roster)
+    assert shown() == ("13", "of 15", "reading…", 13)
+
+    # A finished match stays on the post until the next one starts
+    empty = MatchAccumulator(settings)
+    saved = SavedMatch({n: 70000 for n in names_}, {}, True, [])
+    page.refresh(settings, empty, last_saved=saved, roster=roster)
+    assert shown() == ("15", "of 15", "saved", 15)
+    page.refresh(settings, empty, last_saved=SavedMatch({names_[0]: 70000}, {}, False, []), roster=roster)
+    assert shown() == ("1", "of 15", "saved", 1)
+    page.refresh(settings, empty, busy=True, last_saved=saved, roster=roster)
+    assert shown() == ("0", "of 15", "reading…", 0)
+    page.refresh(settings, acc, last_saved=saved, roster=roster)
+    assert shown()[:3] == ("13", "of 15", "found")
+
+    nobody = Settings(roster=(), teams={}, data_dir=tmp_path)
+    page.refresh(nobody, MatchAccumulator(nobody))
+    assert not post.isVisibleTo(page) and page.setup.isVisibleTo(page)
+
+
+def test_the_post_stays_at_the_right_edge_and_nothing_covers_it(window, tmp_path):
+    _, roster, settings = make_data(tmp_path)
+    window.setAttribute(Qt.WA_DontShowOnScreen)
+    window.show()
+    window.show_page(MATCH)
+    page = window.match_page
+    acc = MatchAccumulator(settings)
+    acc.scores.update({n: 70000 + i for i, n in enumerate(settings.roster[:8])})
+    acc.unnamed += [RowResult(crop=None, distance="Dirt", status="unreadable", score=s) for s in (61000, 58000)]
+    needs = []
+    for width, height in ((1180, 820), (900, 600)):
+        window.resize(width, height)
+        page.refresh(settings, acc, roster=roster)
+        QCoreApplication.processEvents()
+        assert page.post.geometry().right() == page.width() - 1 and page.post.height() == page.height()
+        needs.append(page.review_list.itemAt(0).widget().minimumSizeHint().width())
+        window.toast.show_message("Screenshot read", "8 new")
+        assert window.toast.geometry().right() < width - page.post.width()
+    assert needs[1] < needs[0]  # a small window stacks the review rows to make up for the post
+    window.show_page(ROSTER)
+    assert window.toast.inset == 0
+    window.toast.hide()

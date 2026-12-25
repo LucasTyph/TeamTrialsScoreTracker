@@ -7,6 +7,7 @@ from difflib import SequenceMatcher
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIntValidator, QPainter
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QCheckBox,
     QComboBox,
     QFrame,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -33,16 +35,17 @@ def _score_input(value=None) -> QLineEdit:
 
 
 class Progress(QWidget):
-    """One segment per character, filled as they're found."""
+    """One bar per character, filled from the bottom up as they're found."""
+
+    GAP = 6
 
     def __init__(self):
         super().__init__()
-        self.found, self.total = 0, 0
-        self.setFixedHeight(10)
+        self.found, self.total, self.color = 0, 0, theme.ACCENT
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    def set(self, found, total):
-        self.found, self.total = found, total
-        self.setAccessibleName(f"{found} of {total} found")
+    def set(self, found, total, color):
+        self.found, self.total, self.color = found, total, color
         self.update()
 
     def paintEvent(self, event):
@@ -51,12 +54,46 @@ class Progress(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        gap = 5
-        w = (self.width() - gap * (self.total - 1)) / self.total
+        h = min((self.height() - self.GAP * (self.total - 1)) / self.total, 20)
+        length = self.total * (h + self.GAP) - self.GAP
         for i in range(self.total):
-            p.setBrush(QColor(theme.ACCENT if i < self.found else theme.SURFACE_2))
-            p.drawRoundedRect(QRectF(i * (w + gap), 0, w, 10), 5, 5)
+            p.setBrush(QColor(self.color if i < self.found else theme.SURFACE_2))
+            p.drawRoundedRect(QRectF(0, length - h - i * (h + self.GAP), self.width(), h), 4, 4)
         p.end()
+
+
+class FoundPost(QFrame):
+    """The post on the window's right edge: how many characters are in, readable at a glance."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("post")
+        self.setFixedWidth(104)
+        self.setStyleSheet(f"QFrame#post {{ background: {theme.SURFACE}; border: none;"
+                           f"border-left: 4px solid {theme.TEXT}; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 4, 20, 20)
+        lay.setSpacing(0)
+        self.number = label("0", "hero")
+        self.of_total = label("", "heroSide")
+        self.state = label("", "muted")
+        for w in (self.number, self.of_total, self.state):
+            w.setAlignment(Qt.AlignCenter)
+            lay.addWidget(w)
+        lay.addSpacing(14)
+        self.progress = Progress()
+        lay.addWidget(self.progress, 1)
+
+    def set(self, found, total, state="found", missing=()):
+        """``state``: "found", "reading…" or "saved" (how the last match ended)."""
+        color = theme.SUCCESS if state == "saved" else theme.ACCENT
+        self.number.setText(str(found))
+        self.number.setStyleSheet(f"color: {color};")
+        self.of_total.setText(f"of {total}")
+        self.state.setText(state)
+        self.progress.set(found, total, color)
+        self.setAccessibleName(f"{found} of {total} {state}")
+        self.setToolTip("Still to find: " + ", ".join(missing) if found and missing else "")
 
 
 class MatchPage(QWidget):
@@ -71,15 +108,20 @@ class MatchPage(QWidget):
     flag_requested = Signal()  # keep the last screenshot as a misread example
     cancel_requested = Signal()  # stop reading the screenshots in progress
 
+    NARROW = 1040  # below this width there's no room for the hint beside the buttons
+
     def __init__(self):
         super().__init__()
         self.setObjectName("page")
-        outer = QVBoxLayout(self)
+        outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        outer.addWidget(scroll)
+        outer.addWidget(scroll, 1)
+        self.post = FoundPost()
+        outer.addWidget(self.post)
         body = QWidget()
         scroll.setWidget(body)
         self.layout_ = QVBoxLayout(body)
@@ -89,14 +131,17 @@ class MatchPage(QWidget):
         top = QWidget()
         top_lay = QVBoxLayout(top)
         top_lay.setContentsMargins(28, 0, 28, 0)
-        top_lay.setSpacing(12)
-        header = QHBoxLayout()
-        header.setSpacing(10)
-        self.found = label("", "hero")
-        self.of_total = label("", "heroSide")
-        header.addWidget(self.found, 0, Qt.AlignBaseline)
-        header.addWidget(self.of_total, 0, Qt.AlignBaseline)
-        header.addStretch(1)
+        self.setup = label("Set up your teams on the Roster page first", "heroSide")
+        top_lay.addWidget(self.setup)
+        # What to do next beside the buttons, or above them in a small window
+        self.header = QBoxLayout(QBoxLayout.LeftToRight)
+        self.header.setSpacing(12)
+        self.hint = label("", None, wrap=True)
+        self.hint.setTextFormat(Qt.RichText)
+        self.header.addWidget(self.hint, 1)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        buttons.addStretch(1)
         self.flag_btn = QPushButton("⚑ Flag last capture")
         self.flag_btn.setObjectName("iconButton")
         self.flag_btn.setToolTip("The last screenshot missed or misread someone? Keep it, with what was read, "
@@ -114,16 +159,12 @@ class MatchPage(QWidget):
         self.cancel_btn.setVisible(False)
         self.cancel_btn.clicked.connect(self.cancel_requested)
         for b in (self.flag_btn, self.discard_btn, self.save_btn, self.cancel_btn, self.capture_btn):
-            header.addWidget(b, 0, Qt.AlignVCenter)
+            buttons.addWidget(b, 0, Qt.AlignVCenter)
         self.capture_btn.clicked.connect(self.capture_requested)
         self.save_btn.clicked.connect(self.save_requested)
         self.discard_btn.clicked.connect(self.discard_requested)
-        top_lay.addLayout(header)
-        self.progress = Progress()
-        top_lay.addWidget(self.progress)
-        self.hint = label("", None, wrap=True)
-        self.hint.setTextFormat(Qt.RichText)
-        top_lay.addWidget(self.hint)
+        self.header.addLayout(buttons)
+        top_lay.addLayout(self.header)
         self.layout_.addWidget(top)
 
         # The starting gate: a bay per team, a stall per racer
@@ -171,6 +212,15 @@ class MatchPage(QWidget):
             lambda i: self.lineup_selected.emit(self.lineup_box.itemData(i) or ""))
         self.lineup_tool = row(label("Saving to", "muted"), self.lineup_box)
 
+    @property
+    def narrow(self) -> bool:
+        return self.width() < self.NARROW
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.header.setDirection(QBoxLayout.TopToBottom if self.narrow else QBoxLayout.LeftToRight)
+        self.hint.setMinimumHeight(0 if self.narrow else 44)  # two lines, so the page doesn't move when it changes
+
     # ------------------------------------------------------------------
 
     def refresh(self, settings, acc, busy=False, last_saved=None, roster=None, last_capture=None,
@@ -205,13 +255,18 @@ class MatchPage(QWidget):
         self.capture_btn.setEnabled(not busy)
         self.capture_btn.setText("Reading…" if busy else "Capture game")
         self.cancel_btn.setVisible(bool(busy))
+        self.flag_btn.setVisible(not busy)  # it can't be used while reading: make room for Cancel
         self.save_btn.setEnabled(bool(final))
         self.discard_btn.setEnabled(bool(final) or bool(acc.unnamed))
 
-        self.found.setVisible(bool(n_total))
-        self.found.setText(str(n_found))
-        self.of_total.setText(f"of {n_total} found" if n_total else "Set up your teams on the Roster page first")
-        self.progress.set(n_found, n_total)
+        self.setup.setVisible(not n_total)
+        self.post.setVisible(bool(n_total))
+        if last_saved is not None and not (final or acc.unnamed or busy):
+            # Until the next match starts, show how the last one ended
+            n = len(last_saved.scores)
+            self.post.set(n, n if last_saved.complete else max(n, n_total), "saved")
+        else:
+            self.post.set(n_found, n_total, "reading…" if busy else "found", [n for n in roster if n not in final])
         # The hotkey can be taken by another program
         key = f"<b style='color:{theme.ACCENT}'>{hotkey if hotkey_ok else 'Capture game'}</b>"
         if n_found or acc.unnamed:
@@ -237,7 +292,7 @@ class MatchPage(QWidget):
             bay.setObjectName("bay")
             bay.setStyleSheet(f"QFrame#bay {{ background: {theme.ground(distance)[i % 2]}; }}")
             lay = QVBoxLayout(bay)
-            lay.setContentsMargins(12, 10, 12, 14)
+            lay.setContentsMargins(9, 10, 9, 12)
             lay.setSpacing(8)
             head = label(distance or "No team", "h2")
             head.setStyleSheet(f"color: {theme.distance_color(distance)};")
@@ -290,7 +345,9 @@ class MatchPage(QWidget):
             lay.addWidget(value)
             if inferred:
                 value.setToolTip("Matched by elimination: the only one of the team left, and the only unread row")
-                who.setText(who.text() + "  (by elimination)")
+                note = label("By elimination")
+                note.setStyleSheet("font-size: 9pt;")
+                lay.addWidget(note)
             lay.addStretch(1)
             return frame
         border = "dashed" if in_progress else "solid"
@@ -300,8 +357,9 @@ class MatchPage(QWidget):
         if not in_progress:
             return frame
         line = QHBoxLayout()
-        line.setSpacing(6)
+        line.setSpacing(4)
         edit = _score_input()
+        edit.setStyleSheet("padding: 0 7px;")
         edit.setAccessibleName(f"Score for {name}")
         ok = QPushButton("Add")
         ok.setStyleSheet("padding: 0 10px; border-radius: 6px; min-height: 32px;")
@@ -319,9 +377,11 @@ class MatchPage(QWidget):
 
     def _review_row(self, row, missing, settings) -> QFrame:
         frame = QFrame()
-        lay = QHBoxLayout(frame)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lines = QVBoxLayout(frame)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lay = QHBoxLayout()
         lay.setSpacing(10)
+        lines.addLayout(lay)
 
         picture = QLabel()
         if row.crop is not None:
@@ -360,6 +420,11 @@ class MatchPage(QWidget):
         score.returnPressed.connect(submit)
         ignore.clicked.connect(lambda: self.ignore_row_requested.emit(row))
         assign.setEnabled(bool(missing))
+        if self.narrow:  # the controls go under the picture
+            lay = QHBoxLayout()
+            lay.setSpacing(10)
+            lines.addLayout(lay)
+            lay.addStretch(1)
         for w in (who, score, assign, ignore):
             lay.addWidget(w)
         return frame

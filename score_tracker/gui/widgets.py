@@ -264,6 +264,7 @@ class Toast(QFrame):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("toast")
+        self.inset = 0  # room to leave at the window's right edge
         self.setAttribute(Qt.WA_StyledBackground, True)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(16, 0, 10, 0)
@@ -306,4 +307,4 @@ class Toast(QFrame):
         parent = self.parentWidget()
         if parent is not None:
             self.adjustSize()
-            self.move(parent.width() - self.width() - 20, parent.height() - self.height() - 20)
+            self.move(parent.width() - self.width() - 20 - self.inset, parent.height() - self.height() - 20)

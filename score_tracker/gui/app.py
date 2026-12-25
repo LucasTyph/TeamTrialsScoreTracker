@@ -214,9 +214,8 @@ class MainWindow(QMainWindow):
         self.analysis_page.racer_opened.connect(self._open_racer)
         self.analysis_page.team_opened.connect(self._open_team)
         self.analysis_page.lineup_opened.connect(self.lineup_filter_changed)
-        self.show_page(MATCH)
-
         self.toast = Toast(self)
+        self.show_page(MATCH)
 
     def show_page(self, index):
         self.nav_buttons[index].setChecked(True)
@@ -229,6 +228,8 @@ class MainWindow(QMainWindow):
         page = self.pages.currentIndex()
         self.filter_box.setVisible(page in (ANALYSIS, CHARACTERS) and self._filter_useful)
         self.match_page.lineup_tool.setVisible(page == MATCH)
+        self.toast.inset = self.match_page.post.width() if page == MATCH else 0  # keep the count in view
+        self.toast.reposition()
 
     def set_filter(self, roster, filter_id, counts):
         """Fill the lineup choice of the Analysis and Characters pages."""
