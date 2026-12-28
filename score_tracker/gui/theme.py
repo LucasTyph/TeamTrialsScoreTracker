@@ -162,6 +162,23 @@ QPushButton#racer {{ text-align: left; border: 1px solid transparent; border-rad
 QPushButton#racer:hover {{ background: {SURFACE_2}; }}
 QPushButton#racer:focus {{ border-color: {ACCENT}; }}
 
+QPushButton#postButton {{ padding: 0; min-height: 30px; border-radius: 16px; font-size: 9.5pt; }}
+
+/* The mini view */
+QFrame#mini {{ background: {BG}; border: 1px solid {BORDER}; border-radius: 10px; }}
+QLabel#miniCount {{ font-family: {DISPLAY_FONT}; font-size: 18pt; }}
+QLabel#miniStatus {{ font-size: 9.5pt; min-height: 18px; max-height: 18px; }}
+QPushButton#miniButton {{
+    padding: 0; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px;
+    border-radius: 6px; border-color: transparent;
+}}
+QPushButton#miniButton:focus {{ border-color: {ACCENT}; }}
+QPushButton#miniReview {{
+    padding: 0; min-height: 18px; max-height: 18px; border: none; text-align: left; font-size: 9.5pt; color: {ACCENT};
+    text-decoration: underline;
+}}
+QPushButton#miniReview:hover, QPushButton#miniReview:focus {{ background: transparent; color: {ACCENT_HOVER}; }}
+
 QLineEdit, QSpinBox, QComboBox {{
     background: {BG};
     border: 1px solid {BORDER};

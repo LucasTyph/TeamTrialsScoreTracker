@@ -42,6 +42,7 @@ from . import theme
 from .analysis_page import AnalysisPage
 from .characters_page import CharactersPage
 from .match_page import MatchPage
+from .mini_window import MiniWindow
 from .roster_page import RosterPage
 from .widgets import Toast, label, qimage_to_pil
 
@@ -301,7 +302,11 @@ class TrackerApp(QObject):
         self.window = MainWindow()
         self.window.hotkey_pressed.connect(self.capture)
         self.window.closing.connect(self.shutdown)
+        self.mini = MiniWindow(settings.data_dir / "window.ini")  # shown instead of the window, never with it
+        self.mini.back_requested.connect(self.show_full)
+        self.mini.closing.connect(self.shutdown)
         mp = self.window.match_page
+        mp.mini_requested.connect(self.show_mini)
         mp.capture_requested.connect(self.capture)
         mp.save_requested.connect(lambda: self.session.save())
         mp.discard_requested.connect(self._discard)
@@ -331,7 +336,24 @@ class TrackerApp(QObject):
 
     def notify(self, title, message="", kind="info"):
         logger.info("Notify: %s - %s", title, message.replace("\n", " | "))
-        self.window.toast.show_message(title, message, kind)
+        (self.mini if self.mini.isVisible() else self.window.toast).show_message(title, message, kind)
+
+    # --- mini view ------------------------------------------------------------
+
+    def show_mini(self):
+        """Swap the window for the small one. The hidden window keeps the hotkey."""
+        self.mini.clear_messages()
+        self.mini.open_over(self.window)
+        self.window.hide()
+
+    def show_full(self):
+        self.window.show_page(MATCH)
+        self.window.show()
+        self.window.raise_()
+        self.window.activateWindow()
+        self.mini.hide()
+        if self.mini.problem:  # the mini view only had room for its title
+            self.window.toast.show_message(*self.mini.problem)
 
     # --- hotkey -------------------------------------------------------------
 
@@ -402,6 +424,7 @@ class TrackerApp(QObject):
         job_id = self._next_job
         self._jobs.add(job_id)
         self.busy = len(self._jobs)
+        self.mini.clear_messages()
         self.refresh_match()
         # Connect to bound methods only: a lambda's connection dies with the job
         # object, which Qt deletes as soon as it finishes, so a queued "done"
@@ -515,8 +538,11 @@ class TrackerApp(QObject):
         if saved.inferred:
             detail += "\nMatched by elimination: " + ", ".join(n for n, _ in saved.inferred)
         self.notify(title, detail, "success" if saved.complete else "info")
-        # Flash the taskbar button when you're in the game rather than here
-        if game_in_front(self.settings.game_process) or not self.window.isActiveWindow():
+        # Flash the taskbar button when you're in the game rather than here (the mini view is in sight anyway)
+        if self.mini.isVisible():
+            if self.mini.isMinimized():
+                QApplication.alert(self.mini)
+        elif game_in_front(self.settings.game_process) or not self.window.isActiveWindow():
             QApplication.alert(self.window)
         self.refresh_all()
 
@@ -598,13 +624,15 @@ class TrackerApp(QObject):
     def refresh_match(self):
         acc = self.session.pending
         cap = self.last_capture
-        self.window.match_page.refresh(self.settings, acc, busy=self.busy > 0, last_saved=self.last_saved,
-                                       hotkey_ok=self._hotkey_registered or sys.platform != "win32",
-                                       roster=self.roster,
-                                       last_capture=(cap["at"], cap["flagged"]) if cap else None)
+        state = dict(busy=self.busy > 0, last_saved=self.last_saved,
+                     hotkey_ok=self._hotkey_registered or sys.platform != "win32")
+        self.window.match_page.refresh(self.settings, acc, roster=self.roster,
+                                       last_capture=(cap["at"], cap["flagged"]) if cap else None, **state)
+        self.mini.refresh(self.settings, acc, **state)
         found, total = len(acc.final_scores()), len(self.settings.roster)
         in_progress = bool(found or acc.unnamed)
-        self.window.setWindowTitle(f"{APP_NAME} · {found}/{total}" if in_progress else APP_NAME)
+        for w in (self.window, self.mini):
+            w.setWindowTitle(f"{APP_NAME} · {found}/{total}" if in_progress else APP_NAME)
         self.window.title.setToolTip(f"Data folder: {self.settings.data_dir}")
 
     def match_counts(self, scores) -> dict:

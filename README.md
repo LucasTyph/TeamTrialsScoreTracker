@@ -42,6 +42,7 @@ This builds `dist/TeamTrialsScoreTracker/TeamTrialsScoreTracker.exe` (no console
 
 1. **Roster.** Type your 15 racers into the five teams (names autocomplete), or open a race's Score Info in the game and click **Fill from game screen**: it reads the names and each one's distance badge. Do it once at the top of the list and once at the bottom, check the names, then **Save**.
 2. **Capture a match.** In the game, open the race's **Score Info** and press the capture hotkey (`Ctrl+Alt+S` by default). Drag the list to the bottom and press it again. The strip on the right edge of the **Current match** page counts the characters found so far and turns green when the match is saved. The match saves itself once all 15 are found, with a notice in the window (and a flashing taskbar button if you're in the game). `Win+Shift+S` snips work too once you tick **Watch the clipboard** on the **Current match** page (it's off each time the app starts).
+   **Mini view**, at the bottom of that strip, swaps the window for a small one that stays on top of the game: the count, what to do next, and every racer's name and score (the arrow hides those, leaving just the count). Drag it anywhere; it opens there next time. The button in its corner brings the full window back, and so does clicking **rows to review**. Closing it closes the app.
 3. **Fix what OCR missed.** If a row couldn't be read, the **Current match** page shows its picture with the most likely missing name preselected. Click **Assign**, or type a missing score straight into its slot.
    While screenshots are being read, **Cancel reading** stops them (characters already found are kept; **Discard** clears those too).
 4. **Flag bad reads.** If a screenshot missed or misread someone, click **⚑ Flag last capture** on the **Current match** page (with an optional note). The screenshot and everything read from it are kept in the data folder's `flagged/` folder as examples for improving the OCR later; nothing else uses them yet.
@@ -112,7 +113,7 @@ Your settings live in `settings.toml` in the data folder (not tracked by git). M
 | `ace_bonus` | 0.10 | The ace's bonus on base points (0 turns the correction off) |
 | `ace_sample_base`, `ace_sample_score`, `ace_sample_rating` | 8000, 25962, 359811 | One score category of an ace as the game shows it (base and final points) and your team rating then. Update all three to recalibrate |
 
-Lineups, racers' ratings and aptitudes live in `roster.json` in the data folder. The `[teams]` in `settings.toml` mirror the active lineup and are only read the first time, to create the lineup "Original".
+Lineups, racers' ratings and aptitudes live in `roster.json` in the data folder. The `[teams]` in `settings.toml` mirror the active lineup and are only read the first time, to create the lineup "Original". `window.ini` remembers where the mini view was.
 
 Settings from older versions (`matches_per_week`, `week_reset_weekday`, `week_reset_hour_utc`, `target_score`, `use_fitted_bonus`) are ignored and dropped the next time you save from the app.
 

@@ -83,6 +83,12 @@ class FoundPost(QFrame):
         lay.addSpacing(14)
         self.progress = Progress()
         lay.addWidget(self.progress, 1)
+        lay.addSpacing(14)
+        self.mini_btn = QPushButton("Mini view")
+        self.mini_btn.setObjectName("postButton")
+        self.mini_btn.setCursor(Qt.PointingHandCursor)
+        self.mini_btn.setToolTip("Swap this window for a small one that stays on top of the game")
+        lay.addWidget(self.mini_btn)
 
     def set(self, found, total, state="found", missing=()):
         """``state``: "found", "reading…" or "saved" (how the last match ended)."""
@@ -107,6 +113,7 @@ class MatchPage(QWidget):
     lineup_selected = Signal(str)  # lineup id
     flag_requested = Signal()  # keep the last screenshot as a misread example
     cancel_requested = Signal()  # stop reading the screenshots in progress
+    mini_requested = Signal()  # swap the window for the small one
 
     NARROW = 1040  # below this width there's no room for the hint beside the buttons
 
@@ -121,6 +128,7 @@ class MatchPage(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
         outer.addWidget(scroll, 1)
         self.post = FoundPost()
+        self.post.mini_btn.clicked.connect(self.mini_requested)
         outer.addWidget(self.post)
         body = QWidget()
         scroll.setWidget(body)
